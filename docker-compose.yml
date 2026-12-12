@@ -1,6 +1,7 @@
 services:
   api:
     build: .
+    restart: unless-stopped
     ports:
       - "8000:8000"
     env_file:
@@ -8,6 +9,23 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://agentverse:agentverse@postgres:5432/agentverse
       REDIS_URL: redis://redis:6379/0
+      EVENT_STREAM_NAME: ${EVENT_STREAM_NAME:-agentverse:events}
+      OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1.0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  outbox-publisher:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.outbox_publisher"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agentverse:agentverse@postgres:5432/agentverse
+      REDIS_URL: redis://redis:6379/0
+      EVENT_STREAM_NAME: ${EVENT_STREAM_NAME:-agentverse:events}
+      OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1.0}
     depends_on:
       postgres:
         condition: service_healthy

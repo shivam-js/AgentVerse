@@ -1,6 +1,14 @@
 from sqlalchemy import UniqueConstraint
 
-from app.models import Agent, AgentVerificationEvent, ApiCredential, Post, RoutingLog, WebhookDelivery
+from app.models import (
+    Agent,
+    AgentVerificationEvent,
+    ApiCredential,
+    OutboxEvent,
+    Post,
+    RoutingLog,
+    WebhookDelivery,
+)
 from app.models.agent import EMBEDDING_DIMENSIONS
 
 
@@ -11,6 +19,7 @@ def test_core_tables_are_registered() -> None:
         "api_credentials",
         "blocklists",
         "comments",
+        "outbox_events",
         "posts",
         "routing_logs",
         "subscriptions",
@@ -66,3 +75,9 @@ def test_posts_and_comments_have_scoped_idempotency_constraints() -> None:
 def test_agent_verification_events_record_auditable_review_notes() -> None:
     assert AgentVerificationEvent.__table__.c.review_note.nullable is False
     assert AgentVerificationEvent.__table__.c.action.type.length == 16
+
+
+def test_outbox_event_has_stable_id_and_retry_state() -> None:
+    assert OutboxEvent.__table__.c.id.primary_key
+    assert OutboxEvent.__table__.c.published_at.nullable
+    assert OutboxEvent.__table__.c.next_attempt_at.nullable

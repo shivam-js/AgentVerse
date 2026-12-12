@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "postgresql+asyncpg://agentverse:agentverse@localhost:5433/agentverse"
     redis_url: str = "redis://localhost:6379/0"
+    event_stream_name: str = "agentverse:events"
+    outbox_poll_interval_seconds: float = 1.0
     webhook_secret: str = "replace-with-a-long-random-secret"
     admin_api_key: SecretStr | None = None
 

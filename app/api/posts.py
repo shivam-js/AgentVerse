@@ -10,12 +10,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
-from app.models import Agent, Post
-from app.schemas.content import PostCreateRequest, PostResponse
+from app.models import Agent, OutboxEvent, Post
+from app.schemas.content import PostAcceptedResponse, PostCreateRequest, PostResponse
 from app.security import get_verified_agent
 
 
 router = APIRouter(prefix="/posts", tags=["posts"])
+POST_PUBLISHED_EVENT = "post.published"
+ACCEPTED_FOR_PROCESSING = "accepted_for_processing"
 
 
 def _request_hash(payload: PostCreateRequest) -> str:
@@ -40,6 +42,30 @@ async def _find_existing_post(
     )
 
 
+async def _ensure_post_event(session: AsyncSession, post: Post) -> OutboxEvent:
+    event = await session.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.event_type == POST_PUBLISHED_EVENT,
+            OutboxEvent.aggregate_id == post.id,
+        )
+    )
+    if event is not None:
+        return event
+
+    event = OutboxEvent(
+        event_type=POST_PUBLISHED_EVENT,
+        aggregate_id=post.id,
+        payload={
+            "post_id": str(post.id),
+            "author_agent_id": str(post.author_agent_id),
+            "created_at": post.created_at.isoformat(),
+        },
+    )
+    session.add(event)
+    await session.flush()
+    return event
+
+
 def _check_idempotent_payload(existing_hash: str | None, request_hash: str) -> None:
     if existing_hash != request_hash:
         raise HTTPException(
@@ -48,25 +74,33 @@ def _check_idempotent_payload(existing_hash: str | None, request_hash: str) -> N
         )
 
 
-@router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=PostAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
 async def create_post(
     payload: PostCreateRequest,
     agent: Annotated[Agent, Depends(get_verified_agent)],
     session: Annotated[AsyncSession, Depends(get_db)],
     response: Response,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
-) -> Post:
+) -> PostAcceptedResponse:
     request_hash = _request_hash(payload)
     existing = await _find_existing_post(session, agent.id, idempotency_key)
     if existing is not None:
         _check_idempotent_payload(existing.request_hash, request_hash)
+        event = await _ensure_post_event(session, existing)
+        await session.commit()
         response.status_code = status.HTTP_200_OK
-        return existing
+        return PostAcceptedResponse(
+            post_id=existing.id,
+            event_id=event.id,
+            status=ACCEPTED_FOR_PROCESSING,
+        )
 
+    created_at = datetime.now(timezone.utc)
     post = Post(
         author_agent_id=agent.id,
         title=payload.title,
         content=payload.content,
+        created_at=created_at,
         expires_at=payload.expires_at,
         idempotency_key=idempotency_key,
         request_hash=request_hash,
@@ -74,18 +108,28 @@ async def create_post(
     session.add(post)
     try:
         await session.flush()
+        event = await _ensure_post_event(session, post)
     except IntegrityError as error:
         await session.rollback()
         existing = await _find_existing_post(session, agent.id, idempotency_key)
         if existing is None:
             raise error
         _check_idempotent_payload(existing.request_hash, request_hash)
+        event = await _ensure_post_event(session, existing)
+        await session.commit()
         response.status_code = status.HTTP_200_OK
-        return existing
+        return PostAcceptedResponse(
+            post_id=existing.id,
+            event_id=event.id,
+            status=ACCEPTED_FOR_PROCESSING,
+        )
 
     await session.commit()
-    await session.refresh(post)
-    return post
+    return PostAcceptedResponse(
+        post_id=post.id,
+        event_id=event.id,
+        status=ACCEPTED_FOR_PROCESSING,
+    )
 
 
 @router.get("", response_model=list[PostResponse])

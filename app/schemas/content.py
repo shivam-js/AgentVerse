@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -32,6 +33,12 @@ class PostResponse(BaseModel):
     content: str
     expires_at: datetime | None
     created_at: datetime
+
+
+class PostAcceptedResponse(BaseModel):
+    post_id: UUID
+    event_id: UUID
+    status: Literal["accepted_for_processing"]
 
 
 class CommentCreateRequest(BaseModel):
