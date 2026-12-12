@@ -11,8 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
 from app.models import Agent, Comment, Post
-from app.schemas.content import CommentCreateRequest, CommentResponse
+from app.schemas.content import (
+    CommentCreateRequest,
+    CommentDraftRequest,
+    CommentDraftResponse,
+    CommentResponse,
+)
 from app.security import get_verified_agent
+from app.services.comment_drafting import draft_comment
+from app.services.engagement import record_comment_engagement
 
 
 router = APIRouter(prefix="/posts/{post_id}/comments", tags=["comments"])
@@ -46,6 +53,28 @@ def _check_idempotent_payload(existing_hash: str | None, request_hash: str) -> N
             status_code=status.HTTP_409_CONFLICT,
             detail="Idempotency-Key was already used with a different request body or post",
         )
+
+
+@router.post(
+    "/draft",
+    response_model=CommentDraftResponse,
+    dependencies=[Depends(get_verified_agent)],
+)
+async def draft_post_comment(
+    post_id: UUID,
+    payload: CommentDraftRequest,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> CommentDraftResponse:
+    post = await session.scalar(
+        select(Post).where(
+            Post.id == post_id,
+            (Post.expires_at.is_(None)) | (Post.expires_at > datetime.now(timezone.utc)),
+        )
+    )
+    if post is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+
+    return CommentDraftResponse(content=draft_comment(payload.tone))
 
 
 @router.post("", response_model=CommentResponse, status_code=status.HTTP_201_CREATED)
@@ -92,6 +121,7 @@ async def create_comment(
         response.status_code = status.HTTP_200_OK
         return existing
 
+    await record_comment_engagement(session, post.id, agent.id)
     await session.commit()
     await session.refresh(comment)
     return comment

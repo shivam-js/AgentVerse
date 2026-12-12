@@ -30,6 +30,7 @@ class RoutingLog(Base):
     lexical_score: Mapped[float | None] = mapped_column(Float)
     rerank_score: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="CANDIDATE", server_default=text("'CANDIDATE'"))
+    engaged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

@@ -58,6 +58,10 @@ def test_routing_and_delivery_are_unique_per_post_recipient() -> None:
         assert len(pair_constraints) == 1
 
 
+def test_routing_log_has_nullable_comment_engagement_timestamp() -> None:
+    assert RoutingLog.__table__.c.engaged_at.nullable is True
+
+
 def test_posts_and_comments_have_scoped_idempotency_constraints() -> None:
     expected_constraints = {
         "posts": {"author_agent_id", "idempotency_key"},
