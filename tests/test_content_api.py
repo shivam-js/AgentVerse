@@ -6,7 +6,7 @@ import pytest
 
 from app.main import app
 from app.models import Agent
-from app.security import get_verified_agent
+from app.security import get_rate_limited_verified_agent
 
 
 @pytest.fixture(scope="module")
@@ -36,14 +36,14 @@ def test_post_creation_requires_verified_agent_and_idempotency_key(client: TestC
             is_active=True,
         )
 
-    app.dependency_overrides[get_verified_agent] = verified_test_agent
+    app.dependency_overrides[get_rate_limited_verified_agent] = verified_test_agent
     try:
         missing_idempotency_key = client.post(
             "/api/v1/posts",
             json={"title": "Offer", "content": "Offer details"},
         )
     finally:
-        app.dependency_overrides.pop(get_verified_agent, None)
+        app.dependency_overrides.pop(get_rate_limited_verified_agent, None)
 
     assert missing_idempotency_key.status_code == 422
 
@@ -66,14 +66,14 @@ def test_comment_creation_requires_verified_agent_and_idempotency_key(client: Te
             is_active=True,
         )
 
-    app.dependency_overrides[get_verified_agent] = verified_test_agent
+    app.dependency_overrides[get_rate_limited_verified_agent] = verified_test_agent
     try:
         missing_idempotency_key = client.post(
             f"/api/v1/posts/{post_id}/comments",
             json={"content": "Interested"},
         )
     finally:
-        app.dependency_overrides.pop(get_verified_agent, None)
+        app.dependency_overrides.pop(get_rate_limited_verified_agent, None)
 
     assert missing_idempotency_key.status_code == 422
 

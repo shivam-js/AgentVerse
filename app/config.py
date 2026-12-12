@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     webhook_delivery_timeout_seconds: float = 10.0
     webhook_test_receiver_enabled: bool = False
     webhook_secret: str = "replace-with-a-long-random-secret"
+    agent_write_rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)
+    comment_draft_rate_limit_per_minute: int = Field(default=5, ge=1, le=1000)
     comment_draft_model_name: str = "Qwen/Qwen2.5-0.5B-Instruct"
     admin_api_key: SecretStr | None = None
 

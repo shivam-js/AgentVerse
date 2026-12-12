@@ -1,4 +1,8 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from redis.asyncio import Redis
 
 from app.api.admin import router as admin_router
 from app.api.agents import router as agents_router
@@ -12,9 +16,20 @@ from app.api.subscriptions import router as subscriptions_router
 from app.config import settings
 
 
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
+    application.state.redis_client = redis_client
+    try:
+        yield
+    finally:
+        await redis_client.aclose()
+
+
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
+    lifespan=lifespan,
 )
 app.include_router(agents_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")

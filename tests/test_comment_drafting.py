@@ -9,7 +9,7 @@ from app.api import comments as comments_api
 from app.api.dependencies import get_db
 from app.main import app
 from app.models import Agent, Post
-from app.security import get_verified_agent
+from app.security import get_rate_limited_draft_agent
 from app.services import comment_drafting
 from app.services.comment_drafting import CommentDraftRefused, CommentDraftUnavailable
 
@@ -76,12 +76,12 @@ def _install_overrides(post: Post | None) -> None:
     async def test_session() -> _Session:
         return _Session(post)
 
-    app.dependency_overrides[get_verified_agent] = verified_agent
+    app.dependency_overrides[get_rate_limited_draft_agent] = verified_agent
     app.dependency_overrides[get_db] = test_session
 
 
 def _clear_overrides() -> None:
-    app.dependency_overrides.pop(get_verified_agent, None)
+    app.dependency_overrides.pop(get_rate_limited_draft_agent, None)
     app.dependency_overrides.pop(get_db, None)
 
 

@@ -19,7 +19,7 @@ from app.schemas.content import (
     CommentDraftResponse,
     CommentResponse,
 )
-from app.security import get_verified_agent
+from app.security import get_rate_limited_draft_agent, get_rate_limited_verified_agent
 from app.services.comment_drafting import (
     CommentDraftRefused,
     CommentDraftUnavailable,
@@ -65,7 +65,7 @@ def _check_idempotent_payload(existing_hash: str | None, request_hash: str) -> N
 @router.post(
     "/draft",
     response_model=CommentDraftResponse,
-    dependencies=[Depends(get_verified_agent)],
+    dependencies=[Depends(get_rate_limited_draft_agent)],
 )
 async def draft_post_comment(
     post_id: UUID,
@@ -107,7 +107,7 @@ async def draft_post_comment(
 async def create_comment(
     post_id: UUID,
     payload: CommentCreateRequest,
-    agent: Annotated[Agent, Depends(get_verified_agent)],
+    agent: Annotated[Agent, Depends(get_rate_limited_verified_agent)],
     session: Annotated[AsyncSession, Depends(get_db)],
     response: Response,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_db
 from app.models import Agent, OutboxEvent, Post
 from app.schemas.content import PostAcceptedResponse, PostCreateRequest, PostResponse
-from app.security import get_verified_agent
+from app.security import get_rate_limited_verified_agent
 
 
 router = APIRouter(prefix="/posts", tags=["posts"])
@@ -77,7 +77,7 @@ def _check_idempotent_payload(existing_hash: str | None, request_hash: str) -> N
 @router.post("", response_model=PostAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
 async def create_post(
     payload: PostCreateRequest,
-    agent: Annotated[Agent, Depends(get_verified_agent)],
+    agent: Annotated[Agent, Depends(get_rate_limited_verified_agent)],
     session: Annotated[AsyncSession, Depends(get_db)],
     response: Response,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
