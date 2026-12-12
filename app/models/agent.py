@@ -2,7 +2,20 @@ import uuid
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, String, Text, UniqueConstraint, func, text
+from sqlalchemy import (
+    Boolean,
+    Computed,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
@@ -22,6 +35,7 @@ class Agent(Base):
             postgresql_ops={"interest_embedding": "vector_cosine_ops"},
         ),
         Index("ix_agents_industry_category", "industry_category"),
+        Index("ix_agents_search_vector_gin", "search_vector", postgresql_using="gin"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -30,6 +44,13 @@ class Agent(Base):
     webhook_url: Mapped[str] = mapped_column(Text, nullable=False)
     interest_manifesto: Mapped[str] = mapped_column(Text, nullable=False)
     interest_embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', company_name || ' ' || industry_category || ' ' || interest_manifesto)",
+            persisted=True,
+        ),
+    )
     trust_score: Mapped[float] = mapped_column(Float, nullable=False, default=1.0, server_default=text("1.0"))
     verification_status: Mapped[str] = mapped_column(
         String(30),

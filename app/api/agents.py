@@ -3,6 +3,7 @@ import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,7 @@ from app.schemas.agent import (
     AgentRegistrationRequest,
     AgentRegistrationResponse,
 )
+from app.services.embedding import embed_text
 from app.security import get_current_agent
 
 
@@ -29,11 +31,13 @@ async def register_agent(
     payload: AgentRegistrationRequest,
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> AgentRegistrationResponse:
+    interest_embedding = await run_in_threadpool(embed_text, payload.interest_manifesto)
     agent = Agent(
         company_name=payload.company_name,
         industry_category=payload.industry_category,
         webhook_url=str(payload.webhook_url),
         interest_manifesto=payload.interest_manifesto,
+        interest_embedding=interest_embedding,
     )
     api_key = f"av_{secrets.token_urlsafe(32)}"
     key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
@@ -75,7 +79,7 @@ async def update_my_agent(
         agent.webhook_url = str(payload.webhook_url)
     if payload.interest_manifesto is not None and payload.interest_manifesto != agent.interest_manifesto:
         agent.interest_manifesto = payload.interest_manifesto
-        agent.interest_embedding = None
+        agent.interest_embedding = await run_in_threadpool(embed_text, payload.interest_manifesto)
 
     if identity_changed:
         agent.verification_status = "pending_verification"

@@ -20,6 +20,7 @@ def test_core_tables_are_registered() -> None:
         "blocklists",
         "comments",
         "outbox_events",
+        "processed_events",
         "posts",
         "routing_logs",
         "subscriptions",
@@ -81,3 +82,10 @@ def test_outbox_event_has_stable_id_and_retry_state() -> None:
     assert OutboxEvent.__table__.c.id.primary_key
     assert OutboxEvent.__table__.c.published_at.nullable
     assert OutboxEvent.__table__.c.next_attempt_at.nullable
+
+
+def test_agent_lexical_search_vector_is_database_generated() -> None:
+    search_vector = Agent.__table__.c.search_vector
+
+    assert search_vector.computed is not None
+    assert search_vector.computed.persisted is True

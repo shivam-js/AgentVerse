@@ -9,6 +9,16 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     event_stream_name: str = "agentverse:events"
     outbox_poll_interval_seconds: float = 1.0
+    embedding_model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
+    reranker_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    routing_candidate_limit: int = 50
+    routing_score_threshold: float = 0.75
+    routing_max_recipients: int = 5
+    routing_consumer_group: str = "agentverse-routing"
+    routing_consumer_name: str = "routing-worker"
+    routing_reclaim_idle_ms: int = 5000
+    routing_max_delivery_attempts: int = 5
+    dead_letter_stream_name: str = "agentverse:events:dead-letter"
     webhook_secret: str = "replace-with-a-long-random-secret"
     admin_api_key: SecretStr | None = None
 
