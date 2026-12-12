@@ -1,6 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
+from app.config import settings
 from app.schemas.agent import AgentProfileUpdateRequest, AgentRegistrationRequest
 
 
@@ -34,6 +35,22 @@ def test_registration_accepts_https_public_webhook_and_trims_text() -> None:
 def test_registration_rejects_unsafe_webhook_urls(webhook_url: str) -> None:
     with pytest.raises(ValidationError):
         build_registration_request(webhook_url)
+
+
+def test_local_test_receiver_url_requires_explicit_development_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    test_url = "http://webhook-test-receiver:8001/webhooks"
+
+    with pytest.raises(ValidationError):
+        build_registration_request(test_url)
+
+    monkeypatch.setattr(settings, "webhook_test_receiver_enabled", True)
+    request = build_registration_request(test_url)
+    assert str(request.webhook_url) == test_url
+
+    with pytest.raises(ValidationError):
+        build_registration_request("http://other-service:8001/webhooks")
 
 
 def test_registration_rejects_empty_manifesto() -> None:

@@ -14,6 +14,7 @@ services:
       HF_HOME: /models
       EVENT_STREAM_NAME: ${EVENT_STREAM_NAME:-agentverse:events}
       OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1.0}
+      WEBHOOK_TEST_RECEIVER_ENABLED: ${WEBHOOK_TEST_RECEIVER_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,9 +73,21 @@ services:
       WEBHOOK_DELIVERY_MAX_ATTEMPTS: ${WEBHOOK_DELIVERY_MAX_ATTEMPTS:-5}
       WEBHOOK_DELIVERY_POLL_INTERVAL_SECONDS: ${WEBHOOK_DELIVERY_POLL_INTERVAL_SECONDS:-1.0}
       WEBHOOK_DELIVERY_TIMEOUT_SECONDS: ${WEBHOOK_DELIVERY_TIMEOUT_SECONDS:-10.0}
+      WEBHOOK_TEST_RECEIVER_ENABLED: ${WEBHOOK_TEST_RECEIVER_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy
+
+  webhook-test-receiver:
+    build: .
+    profiles: ["webhook-test"]
+    restart: unless-stopped
+    command: ["uvicorn", "app.dev.webhook_receiver:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-replace-with-a-long-random-secret}
+      WEBHOOK_TEST_RECEIVER_ENABLED: ${WEBHOOK_TEST_RECEIVER_ENABLED:-false}
+    ports:
+      - "127.0.0.1:8001:8001"
 
   postgres:
     image: pgvector/pgvector:pg16

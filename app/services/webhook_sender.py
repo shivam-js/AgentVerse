@@ -12,7 +12,7 @@ from aiohttp.resolver import DefaultResolver
 from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
 
 from app.config import settings
-from app.webhook_urls import validate_safe_https_webhook
+from app.webhook_urls import WEBHOOK_TEST_RECEIVER_HOST, validate_safe_https_webhook
 
 
 class UnsafeWebhookDestination(ValueError):
@@ -45,7 +45,23 @@ class PublicAddressResolver(AbstractResolver):
                 raise UnsafeWebhookDestination(
                     "Webhook hostname resolved to an invalid IP address"
                 ) from error
-            if not address.is_global:
+            is_local_test_receiver = (
+                settings.webhook_test_receiver_enabled
+                and host.lower() == WEBHOOK_TEST_RECEIVER_HOST
+            )
+            if is_local_test_receiver:
+                if (
+                    address.version != 4
+                    or not address.is_private
+                    or address.is_loopback
+                    or address.is_link_local
+                    or address.is_reserved
+                    or address.is_unspecified
+                ):
+                    raise UnsafeWebhookDestination(
+                        "Test receiver resolved outside the private Docker network"
+                    )
+            elif not address.is_global:
                 raise UnsafeWebhookDestination(
                     "Webhook hostname resolved to a non-public IP address"
                 )

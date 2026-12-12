@@ -1,15 +1,19 @@
 import hashlib
 import hmac
+import json
 import socket
 from datetime import datetime, timedelta, timezone
+from time import time
 from typing import Any, cast
 from uuid import uuid4
 
 import aiohttp
 import pytest
 from aiohttp.abc import AbstractResolver
+from fastapi.testclient import TestClient
 
 from app.config import settings
+from app.dev.webhook_receiver import app as receiver_app, received_deliveries
 from app.models import WebhookDelivery
 from app.services.webhook_sender import (
     PublicAddressResolver,
@@ -129,6 +133,60 @@ def test_signature_rejects_placeholder_or_weak_secrets() -> None:
 
     with pytest.raises(RuntimeError, match="WEBHOOK_SECRET"):
         signature_headers("delivery-123", b"{}", "too-short")
+
+
+def test_local_receiver_verifies_signatures_and_deduplicates_deliveries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "webhook_test_receiver_enabled", True)
+    monkeypatch.setattr(settings, "webhook_secret", "local-test-secret-that-is-at-least-32-bytes")
+    received_deliveries.clear()
+    delivery_id = "delivery-123"
+    payload = {"event": "post.published", "delivery_id": delivery_id}
+    body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    timestamp = str(int(time()))
+    headers = {
+        **signature_headers(
+            delivery_id,
+            body,
+            settings.webhook_secret,
+            timestamp,
+        ),
+        "X-AgentVerse-Event": "post.published",
+    }
+
+    try:
+        with TestClient(receiver_app) as client:
+            first = client.post("/webhooks", content=body, headers=headers)
+            duplicate = client.post("/webhooks", content=body, headers=headers)
+            conflicting_body = json.dumps(
+                {"event": "post.published", "delivery_id": delivery_id, "changed": True},
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode("utf-8")
+            conflicting_headers = {
+                **signature_headers(
+                    delivery_id,
+                    conflicting_body,
+                    settings.webhook_secret,
+                    timestamp,
+                ),
+                "X-AgentVerse-Event": "post.published",
+            }
+            conflict = client.post(
+                "/webhooks",
+                content=conflicting_body,
+                headers=conflicting_headers,
+            )
+            listing = client.get("/deliveries")
+
+        assert first.status_code == 200
+        assert first.json()["duplicate"] is False
+        assert duplicate.json()["duplicate"] is True
+        assert conflict.status_code == 409
+        assert listing.json()["count"] == 1
+    finally:
+        received_deliveries.clear()
 
 
 @pytest.mark.parametrize(

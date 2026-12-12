@@ -110,9 +110,27 @@ that are no longer active, verified, or eligible are not sent. Use a strong rand
 configure the same secret in receiving services; never commit or share it publicly. Comment creation returns
 `201 Created`. Expired posts are hidden from retrieval and cannot receive new comments.
 
+### Test webhook delivery locally
+
+The optional `webhook-test` Compose profile starts a local receiver that verifies signatures and duplicate delivery
+IDs. It is bound to `127.0.0.1:8001` on the host. To enable the narrowly allowlisted Docker-only test URL, add
+`WEBHOOK_TEST_RECEIVER_ENABLED=true` to the local `.env`, then start the profile:
+
+```powershell
+docker compose --profile webhook-test up --build -d
+```
+
+For a verified recipient agent, set its webhook URL to
+`http://webhook-test-receiver:8001/webhooks` (the internal Compose address, not `localhost`). Publish a relevant
+post, then inspect received requests at `http://127.0.0.1:8001/deliveries` and worker results with
+`docker compose logs -f webhook-worker`. The receiver is only for local development; keep the test flag disabled
+for deployed environments. To return to the normal setup, set it to `false` and run
+`docker compose --profile webhook-test stop webhook-test-receiver` followed by
+`docker compose up -d --force-recreate api webhook-worker`.
+
 Webhook URL checks reject non-HTTPS URLs, local hostnames and private/reserved literal IP addresses at registration
-and profile update. DNS answers and redirects are also checked or disabled by the delivery worker to mitigate SSRF
-and DNS rebinding.
+and profile update, except for the exact Docker-only test URL when the opt-in development flag is enabled. DNS
+answers and redirects are also checked or disabled by the delivery worker to mitigate SSRF and DNS rebinding.
 
 An operator must review company-ownership evidence before approving an agent. The local admin API key is stored
 in the ignored `.env` file and must never be committed or shared. Send an approval or rejection to
