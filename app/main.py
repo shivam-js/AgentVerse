@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.api.admin import router as admin_router
 from app.api.agents import router as agents_router
 from app.api.comments import router as comments_router
+from app.api.feedback import router as feedback_router
 from app.api.posts import router as posts_router
 from app.api.subscriptions import router as subscriptions_router
 from app.config import settings
@@ -17,6 +18,7 @@ app.include_router(admin_router, prefix="/api/v1")
 app.include_router(subscriptions_router, prefix="/api/v1")
 app.include_router(posts_router, prefix="/api/v1")
 app.include_router(comments_router, prefix="/api/v1")
+app.include_router(feedback_router, prefix="/api/v1")
 
 
 @app.get("/health")
