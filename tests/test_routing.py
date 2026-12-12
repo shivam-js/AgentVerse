@@ -31,8 +31,10 @@ class _Session:
     def __init__(self, results: Sequence[_Result], author: Agent | None = None) -> None:
         self._results = iter(results)
         self.author = author
+        self.statements: list[object] = []
 
-    async def execute(self, _statement: object) -> _Result:
+    async def execute(self, statement: object) -> _Result:
+        self.statements.append(statement)
         return next(self._results)
 
     async def get(self, _model: object, _agent_id: UUID) -> Agent | None:
@@ -100,6 +102,43 @@ async def test_candidate_retrieval_fuses_dense_lexical_and_subscription_signals(
     assert candidates[0].lexical_score == pytest.approx(0.3)
     assert candidates[1].vector_score == pytest.approx(0.8)
     assert candidates[1].lexical_score == pytest.approx(0.4)
+
+
+@pytest.mark.asyncio
+async def test_prior_category_engagement_adds_a_bounded_retrieval_signal() -> None:
+    engaged_agent = _agent(uuid4())
+    author = _agent(uuid4())
+    session = _Session(
+        [
+            _Result([]),
+            _Result([]),
+            _Result([]),
+            _Result([(engaged_agent, 3)]),
+            _Result([]),
+        ],
+        author=author,
+    )
+
+    candidates = await _retrieve_candidates(
+        cast(AsyncSession, session),
+        Post(
+            author_agent_id=author.id,
+            title="Test",
+            category="Food Delivery",
+            content="Test",
+        ),
+        "Food delivery partnership",
+        [0.0] * 384,
+    )
+
+    assert [candidate.agent.id for candidate in candidates] == [engaged_agent.id]
+    assert candidates[0].engagement_rank == 1
+    assert candidates[0].retrieval_score == pytest.approx(1 / 61)
+
+    engagement_query = session.statements[3].compile(dialect=postgresql.dialect())
+    assert "engaged_at" in str(engagement_query)
+    assert "feedback_relevant" in str(engagement_query)
+    assert 3 in engagement_query.params.values()
 
 
 def test_subscription_match_is_a_soft_candidate_signal() -> None:

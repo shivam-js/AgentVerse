@@ -180,7 +180,10 @@ Only the target agent can provide feedback, and only after the delivery reaches 
 Admins can inspect submitted labels with
 `GET /api/v1/admin/metrics/feedback?reporting_days=30` using the admin API key. The report counts feedback submitted
 during the selected period and reports the relevant share; the rate is `null` when there are no labels.
-These metrics measure feedback but do not currently alter routing scores.
+Positive relevance labels and first comments on delivered posts also inform candidate retrieval for later posts in the
+same category. This signal uses the previous 90 days, requires at least three positive outcomes, and only helps a
+recipient enter the reranking stage; the reranker and its threshold still determine whether a notification is sent.
+An explicit negative relevance label takes precedence over a comment for that delivery.
 
 ### Comment engagement metrics
 

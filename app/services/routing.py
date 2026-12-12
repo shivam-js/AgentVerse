@@ -1,10 +1,10 @@
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -16,6 +16,8 @@ from app.services.reranking import rerank
 
 
 POST_PUBLISHED_EVENT = "post.published"
+ENGAGEMENT_HISTORY_DAYS = 90
+MIN_CATEGORY_POSITIVE_OUTCOMES = 3
 
 
 class PermanentRoutingError(ValueError):
@@ -29,6 +31,7 @@ class Candidate:
     lexical_score: float | None = None
     dense_rank: int | None = None
     lexical_rank: int | None = None
+    engagement_rank: int | None = None
     subscription_topics: list[str] = field(default_factory=list)
     has_subscription_match: bool = False
 
@@ -43,6 +46,8 @@ class Candidate:
             score += 1.0 / (60 + self.dense_rank)
         if self.lexical_rank is not None:
             score += 1.0 / (60 + self.lexical_rank)
+        if self.engagement_rank is not None:
+            score += 1.0 / (60 + self.engagement_rank)
         if self.subscription_match:
             score += 1.0 / 60
         return score
@@ -117,6 +122,47 @@ async def _retrieve_candidates(
     for agent, _match_count in subscription_results.all():
         candidate = candidates.setdefault(agent.id, Candidate(agent=agent))
         candidate.has_subscription_match = True
+
+    if post.category:
+        positive_outcomes = func.count(RoutingLog.id).label("positive_outcomes")
+        engagement_results = await session.execute(
+            select(Agent, positive_outcomes)
+            .join(RoutingLog, RoutingLog.target_agent_id == Agent.id)
+            .join(Post, Post.id == RoutingLog.post_id)
+            .outerjoin(
+                WebhookDelivery,
+                and_(
+                    WebhookDelivery.post_id == RoutingLog.post_id,
+                    WebhookDelivery.target_agent_id == RoutingLog.target_agent_id,
+                    WebhookDelivery.status == "DELIVERED",
+                ),
+            )
+            .where(
+                *eligible,
+                RoutingLog.status == "SELECTED_FOR_DELIVERY",
+                RoutingLog.created_at
+                >= datetime.now(timezone.utc) - timedelta(days=ENGAGEMENT_HISTORY_DAYS),
+                Post.id != post.id,
+                func.lower(Post.category) == post.category.strip().lower(),
+                or_(
+                    WebhookDelivery.feedback_relevant.is_(True),
+                    and_(
+                        WebhookDelivery.feedback_relevant.is_(None),
+                        RoutingLog.engaged_at.is_not(None),
+                    ),
+                ),
+            )
+            .group_by(Agent.id)
+            .having(positive_outcomes >= MIN_CATEGORY_POSITIVE_OUTCOMES)
+            .order_by(positive_outcomes.desc(), Agent.id)
+            .limit(limit)
+        )
+        for rank, (agent, _positive_outcome_count) in enumerate(
+            engagement_results.all(),
+            start=1,
+        ):
+            candidate = candidates.setdefault(agent.id, Candidate(agent=agent))
+            candidate.engagement_rank = rank
 
     ranked = sorted(
         candidates.values(),
