@@ -14,14 +14,14 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.dev.webhook_receiver import app as receiver_app, received_deliveries
-from app.models import WebhookDelivery
+from app.models import Post, WebhookDelivery
 from app.services.webhook_sender import (
     PublicAddressResolver,
     UnsafeWebhookDestination,
     send_webhook,
     signature_headers,
 )
-from app.workers.webhook_delivery import _record_result
+from app.workers.webhook_delivery import _delivery_payload, _record_result
 
 
 class _Resolver(AbstractResolver):
@@ -75,6 +75,21 @@ def _delivery(attempts: int = 1) -> WebhookDelivery:
         target_agent_id=uuid4(),
         attempts=attempts,
     )
+
+
+def test_webhook_payload_includes_the_post_category() -> None:
+    post = Post(
+        id=uuid4(),
+        author_agent_id=uuid4(),
+        title="Partner offer",
+        category="food delivery",
+        content="Offer details",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    payload = _delivery_payload(_delivery(), post)
+
+    assert payload["data"]["category"] == "food delivery"
 
 
 @pytest.mark.asyncio

@@ -99,6 +99,7 @@ async def create_post(
     post = Post(
         author_agent_id=agent.id,
         title=payload.title,
+        category=payload.category,
         content=payload.content,
         created_at=created_at,
         expires_at=payload.expires_at,

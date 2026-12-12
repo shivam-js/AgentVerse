@@ -1,6 +1,7 @@
 from app.models.agent import (
     Agent,
     AgentControlEvent,
+    AgentExclusion,
     AgentVerificationEvent,
     ApiCredential,
     Blocklist,
@@ -13,6 +14,7 @@ from app.models.routing import ProcessedEvent, RoutingLog, WebhookDelivery
 __all__ = [
     "Agent",
     "AgentControlEvent",
+    "AgentExclusion",
     "AgentVerificationEvent",
     "ApiCredential",
     "Blocklist",

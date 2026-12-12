@@ -28,11 +28,15 @@ class _Result:
 
 
 class _Session:
-    def __init__(self, results: Sequence[_Result]) -> None:
+    def __init__(self, results: Sequence[_Result], author: Agent | None = None) -> None:
         self._results = iter(results)
+        self.author = author
 
     async def execute(self, _statement: object) -> _Result:
         return next(self._results)
+
+    async def get(self, _model: object, _agent_id: UUID) -> Agent | None:
+        return self.author
 
 
 class _Redis:
@@ -68,18 +72,20 @@ async def test_candidate_retrieval_fuses_dense_lexical_and_subscription_signals(
     dense_only = _agent(uuid4())
     dense_and_lexical = _agent(uuid4())
     lexical_and_subscription = _agent(uuid4())
+    author = _agent(uuid4())
     session = _Session(
         [
             _Result([(dense_only, 0.1), (dense_and_lexical, 0.2)]),
             _Result([(dense_and_lexical, 0.4), (lexical_and_subscription, 0.3)]),
             _Result([(lexical_and_subscription, 2)]),
             _Result([(lexical_and_subscription.id, "payment partnerships")]),
-        ]
+        ],
+        author=author,
     )
 
     candidates = await _retrieve_candidates(
         cast(AsyncSession, session),
-        Post(author_agent_id=uuid4(), title="Test", content="Test"),
+        Post(author_agent_id=author.id, title="Test", content="Test"),
         "Payment partnerships for technology companies",
         [0.0] * 384,
     )
@@ -109,10 +115,16 @@ def test_recipient_eligibility_enforces_configured_trust_threshold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "routing_min_trust_score", 0.65)
-    statement = select(Agent.id).where(*_eligibility_filters(uuid4()))
+    author = _agent(uuid4())
+    author.company_domain = "example.com"
+    post = Post(author_agent_id=author.id, title="Test", category="finance", content="Test")
+    statement = select(Agent.id).where(*_eligibility_filters(author, post))
     compiled = statement.compile(dialect=postgresql.dialect())
 
     assert 0.65 in compiled.params.values()
+    assert "agent_exclusions" in str(compiled)
+    assert "blocklists" in str(compiled)
+    assert {"example.com", "technology", "finance"}.issubset(set(compiled.params.values()))
 
 
 @pytest.mark.asyncio

@@ -9,11 +9,13 @@ from app.schemas.content import CommentCreateRequest, PostCreateRequest
 def test_post_content_is_trimmed_and_expiry_must_be_future_aware() -> None:
     payload = PostCreateRequest(
         title="  Diwali offer  ",
+        category="  Food Delivery  ",
         content="  Five percent off deliveries.  ",
         expires_at=datetime.now(timezone.utc) + timedelta(days=1),
     )
 
     assert payload.title == "Diwali offer"
+    assert payload.category == "food delivery"
     assert payload.content == "Five percent off deliveries."
 
 

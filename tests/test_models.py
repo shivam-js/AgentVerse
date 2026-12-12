@@ -3,6 +3,7 @@ from sqlalchemy import UniqueConstraint
 from app.models import (
     Agent,
     AgentControlEvent,
+    AgentExclusion,
     AgentVerificationEvent,
     ApiCredential,
     OutboxEvent,
@@ -17,6 +18,7 @@ def test_core_tables_are_registered() -> None:
     expected_tables = {
         "agents",
         "agent_control_events",
+        "agent_exclusions",
         "agent_verification_events",
         "api_credentials",
         "blocklists",
@@ -88,6 +90,16 @@ def test_agent_control_events_record_before_and_after_values() -> None:
     assert AgentControlEvent.__table__.c.previous_value.nullable is False
     assert AgentControlEvent.__table__.c.new_value.nullable is False
     assert AgentControlEvent.__table__.c.review_note.nullable is False
+
+
+def test_agent_exclusions_are_unique_per_agent_type_and_value() -> None:
+    constraint = next(
+        constraint
+        for constraint in AgentExclusion.__table__.constraints
+        if isinstance(constraint, UniqueConstraint)
+    )
+
+    assert set(constraint.columns.keys()) == {"agent_id", "exclusion_type", "value"}
 
 
 def test_outbox_event_has_stable_id_and_retry_state() -> None:

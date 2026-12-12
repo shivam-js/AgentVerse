@@ -4,13 +4,14 @@ from typing import Any
 from uuid import UUID
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.session import SessionFactory
-from app.models import Agent, Blocklist, Post, ProcessedEvent, RoutingLog, Subscription, WebhookDelivery
+from app.models import Agent, Post, ProcessedEvent, RoutingLog, Subscription, WebhookDelivery
 from app.services.embedding import embed_text
+from app.services.exclusions import recipient_exclusion_filter
 from app.services.reranking import rerank
 
 
@@ -54,26 +55,13 @@ class RoutingResult:
     recipient_count: int
 
 
-def _eligibility_filters(author_agent_id: UUID) -> tuple[Any, ...]:
-    blocked_by_author = exists(
-        select(Blocklist.id).where(
-            Blocklist.agent_id == author_agent_id,
-            Blocklist.blocked_agent_id == Agent.id,
-        )
-    )
-    author_blocked_by_candidate = exists(
-        select(Blocklist.id).where(
-            Blocklist.agent_id == Agent.id,
-            Blocklist.blocked_agent_id == author_agent_id,
-        )
-    )
-
+def _eligibility_filters(post_author: Agent, post: Post) -> tuple[Any, ...]:
     return (
-        Agent.id != author_agent_id,
+        Agent.id != post_author.id,
         Agent.is_active.is_(True),
         Agent.verification_status == "verified",
         Agent.trust_score >= settings.routing_min_trust_score,
-        ~or_(blocked_by_author, author_blocked_by_candidate),
+        ~recipient_exclusion_filter(Agent.id, post_author, post),
     )
 
 
@@ -83,7 +71,10 @@ async def _retrieve_candidates(
     post_text: str,
     post_embedding: list[float],
 ) -> list[Candidate]:
-    eligible = _eligibility_filters(post.author_agent_id)
+    post_author = await session.get(Agent, post.author_agent_id)
+    if post_author is None:
+        raise PermanentRoutingError(f"Author agent {post.author_agent_id} no longer exists")
+    eligible = _eligibility_filters(post_author, post)
     candidates: dict[UUID, Candidate] = {}
     limit = settings.routing_candidate_limit
     distance = Agent.interest_embedding.cosine_distance(post_embedding)
@@ -196,7 +187,7 @@ async def route_published_post(event_id: UUID, payload: dict[str, Any]) -> Routi
                 )
                 return RoutingResult(duplicate=False, candidate_count=0, recipient_count=0)
 
-            post_text = f"{post.title}\n{post.content}"
+            post_text = "\n".join(part for part in (post.title, post.category, post.content) if part)
             post_embedding = await run_in_threadpool(embed_text, post_text)
             post.post_embedding = post_embedding
 

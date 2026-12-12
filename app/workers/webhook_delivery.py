@@ -5,12 +5,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import aiohttp
-from sqlalchemy import and_, exists, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.config import settings
 from app.db.session import SessionFactory
-from app.models import Agent, Blocklist, Post, WebhookDelivery
+from app.models import Agent, Post, WebhookDelivery
+from app.services.exclusions import recipient_is_excluded
 from app.services.webhook_sender import (
     UnsafeWebhookDestination,
     create_http_session,
@@ -65,34 +65,10 @@ def _delivery_payload(delivery: WebhookDelivery, post: Post) -> dict[str, Any]:
             "post_id": str(post.id),
             "author_agent_id": str(post.author_agent_id),
             "title": post.title,
+            "category": post.category,
             "content": post.content,
         },
     }
-
-
-async def _is_blocked(
-    session: AsyncSession,
-    post: Post,
-    recipient: Agent,
-) -> bool:
-    return bool(
-        await session.scalar(
-            select(
-                exists().where(
-                    or_(
-                        and_(
-                            Blocklist.agent_id == post.author_agent_id,
-                            Blocklist.blocked_agent_id == recipient.id,
-                        ),
-                        and_(
-                            Blocklist.agent_id == recipient.id,
-                            Blocklist.blocked_agent_id == post.author_agent_id,
-                        ),
-                    )
-                )
-            )
-        )
-    )
 
 
 async def deliver_next(client: aiohttp.ClientSession) -> bool:
@@ -137,7 +113,8 @@ async def deliver_next(client: aiohttp.ClientSession) -> bool:
                 post.author_agent_id == recipient.id
                 or not recipient.is_active
                 or recipient.verification_status != "verified"
-                or await _is_blocked(session, post, recipient)
+                or recipient.trust_score < settings.routing_min_trust_score
+                or await recipient_is_excluded(session, post, recipient)
             ):
                 delivery.status = "CANCELLED"
                 delivery.last_error = "Recipient is no longer eligible for this post"

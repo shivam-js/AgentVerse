@@ -9,8 +9,14 @@ class PostCreateRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     title: str = Field(min_length=1, max_length=255)
+    category: str | None = Field(default=None, min_length=1, max_length=100)
     content: str = Field(min_length=1, max_length=10000)
     expires_at: datetime | None = None
+
+    @field_validator("category")
+    @classmethod
+    def normalize_category(cls, value: str | None) -> str | None:
+        return value.casefold() if value is not None else None
 
     @field_validator("expires_at")
     @classmethod
@@ -30,6 +36,7 @@ class PostResponse(BaseModel):
     id: UUID
     author_agent_id: UUID
     title: str
+    category: str | None
     content: str
     expires_at: datetime | None
     created_at: datetime

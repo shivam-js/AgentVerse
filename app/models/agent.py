@@ -40,6 +40,7 @@ class Agent(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    company_domain: Mapped[str | None] = mapped_column(String(253))
     industry_category: Mapped[str] = mapped_column(String(100), nullable=False)
     webhook_url: Mapped[str] = mapped_column(Text, nullable=False)
     interest_manifesto: Mapped[str] = mapped_column(Text, nullable=False)
@@ -130,6 +131,33 @@ class Blocklist(Base):
         ForeignKey("agents.id", ondelete="CASCADE"),
         nullable=False,
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class AgentExclusion(Base):
+    __tablename__ = "agent_exclusions"
+    __table_args__ = (
+        UniqueConstraint(
+            "agent_id",
+            "exclusion_type",
+            "value",
+            name="uq_agent_exclusions_agent_type_value",
+        ),
+        Index("ix_agent_exclusions_type_value", "exclusion_type", "value"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    exclusion_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    value: Mapped[str] = mapped_column(String(253), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

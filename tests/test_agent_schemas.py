@@ -19,10 +19,17 @@ def build_registration_request(webhook_url: str) -> AgentRegistrationRequest:
 
 
 def test_registration_accepts_https_public_webhook_and_trims_text() -> None:
-    request = build_registration_request("https://hooks.example.com/agent-events")
+    request = AgentRegistrationRequest(
+        company_name=" Example Company ",
+        company_domain="Example.COM.",
+        industry_category="Technology",
+        webhook_url="https://hooks.example.com/agent-events",
+        interest_manifesto="Interested in payment partnerships and commerce promotions.",
+    )
 
     assert request.webhook_url.scheme == "https"
     assert request.company_name == "Example Company"
+    assert request.company_domain == "example.com"
 
 
 @pytest.mark.parametrize(
@@ -85,6 +92,12 @@ def test_profile_patch_accepts_manifesto_and_validates_webhook() -> None:
 
     with pytest.raises(ValidationError):
         AgentProfileUpdateRequest(webhook_url="http://hooks.example.com/events")
+
+    request_with_domain = AgentProfileUpdateRequest(company_domain="EXAMPLE.COM")
+    assert request_with_domain.company_domain == "example.com"
+
+    with pytest.raises(ValidationError):
+        AgentProfileUpdateRequest(company_domain="https://example.com")
 
 
 def test_agent_controls_require_a_change_and_bound_trust_score() -> None:

@@ -25,6 +25,7 @@ class Post(Base):
         index=True,
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str | None] = mapped_column(String(100))
     content: Mapped[str] = mapped_column(Text, nullable=False)
     post_embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     idempotency_key: Mapped[str | None] = mapped_column(String(128))

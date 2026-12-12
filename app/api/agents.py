@@ -34,6 +34,7 @@ async def register_agent(
     interest_embedding = await run_in_threadpool(embed_text, payload.interest_manifesto)
     agent = Agent(
         company_name=payload.company_name,
+        company_domain=payload.company_domain,
         industry_category=payload.industry_category,
         webhook_url=str(payload.webhook_url),
         interest_manifesto=payload.interest_manifesto,
@@ -71,6 +72,9 @@ async def update_my_agent(
 
     if payload.company_name is not None and payload.company_name != agent.company_name:
         agent.company_name = payload.company_name
+        identity_changed = True
+    if payload.company_domain is not None and payload.company_domain != agent.company_domain:
+        agent.company_domain = payload.company_domain
         identity_changed = True
     if payload.industry_category is not None and payload.industry_category != agent.industry_category:
         agent.industry_category = payload.industry_category
