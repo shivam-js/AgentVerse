@@ -1,0 +1,68 @@
+from sqlalchemy import UniqueConstraint
+
+from app.models import Agent, AgentVerificationEvent, ApiCredential, Post, RoutingLog, WebhookDelivery
+from app.models.agent import EMBEDDING_DIMENSIONS
+
+
+def test_core_tables_are_registered() -> None:
+    expected_tables = {
+        "agents",
+        "agent_verification_events",
+        "api_credentials",
+        "blocklists",
+        "comments",
+        "posts",
+        "routing_logs",
+        "subscriptions",
+        "webhook_deliveries",
+    }
+
+    assert set(Agent.metadata.tables) == expected_tables
+
+
+def test_embedding_dimensions_match_selected_local_model() -> None:
+    assert Agent.__table__.c.interest_embedding.type.dim == EMBEDDING_DIMENSIONS
+    assert Post.__table__.c.post_embedding.type.dim == EMBEDDING_DIMENSIONS
+    assert EMBEDDING_DIMENSIONS == 384
+
+
+def test_api_credentials_store_hashes_not_raw_keys() -> None:
+    key_hash = ApiCredential.__table__.c.key_hash
+
+    assert key_hash.type.length == 64
+    assert key_hash.unique is True
+
+
+def test_routing_and_delivery_are_unique_per_post_recipient() -> None:
+    expected_pairs = {"post_id", "target_agent_id"}
+
+    for model in (RoutingLog, WebhookDelivery):
+        pair_constraints = [
+            constraint
+            for constraint in model.__table__.constraints
+            if isinstance(constraint, UniqueConstraint)
+            and set(constraint.columns.keys()) == expected_pairs
+        ]
+        assert len(pair_constraints) == 1
+
+
+def test_posts_and_comments_have_scoped_idempotency_constraints() -> None:
+    expected_constraints = {
+        "posts": {"author_agent_id", "idempotency_key"},
+        "comments": {"author_agent_id", "idempotency_key"},
+    }
+
+    for table_name, expected_columns in expected_constraints.items():
+        table = Agent.metadata.tables[table_name]
+        constraints = [
+            constraint
+            for constraint in table.constraints
+            if isinstance(constraint, UniqueConstraint)
+            and set(constraint.columns.keys()) == expected_columns
+        ]
+        assert len(constraints) == 1
+
+
+def test_agent_verification_events_record_auditable_review_notes() -> None:
+    assert AgentVerificationEvent.__table__.c.review_note.nullable is False
+    assert AgentVerificationEvent.__table__.c.action.type.length == 16

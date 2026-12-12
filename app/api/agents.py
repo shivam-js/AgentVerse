@@ -1,0 +1,93 @@
+import hashlib
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import get_db
+from app.models import Agent, AgentVerificationEvent, ApiCredential
+from app.schemas.agent import (
+    AgentProfileResponse,
+    AgentProfileUpdateRequest,
+    AgentRegistrationRequest,
+    AgentRegistrationResponse,
+)
+from app.security import get_current_agent
+
+
+router = APIRouter(prefix="/agents", tags=["agents"])
+
+
+@router.post(
+    "/register",
+    response_model=AgentRegistrationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def register_agent(
+    payload: AgentRegistrationRequest,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> AgentRegistrationResponse:
+    agent = Agent(
+        company_name=payload.company_name,
+        industry_category=payload.industry_category,
+        webhook_url=str(payload.webhook_url),
+        interest_manifesto=payload.interest_manifesto,
+    )
+    api_key = f"av_{secrets.token_urlsafe(32)}"
+    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+    async with session.begin():
+        session.add(agent)
+        await session.flush()
+        session.add(ApiCredential(agent_id=agent.id, key_hash=key_hash))
+
+    return AgentRegistrationResponse(
+        agent_id=agent.id,
+        status="pending_verification",
+        api_key=api_key,
+    )
+
+
+@router.get("/me", response_model=AgentProfileResponse)
+async def get_my_agent(
+    agent: Annotated[Agent, Depends(get_current_agent)],
+) -> Agent:
+    return agent
+
+
+@router.patch("/me", response_model=AgentProfileResponse)
+async def update_my_agent(
+    payload: AgentProfileUpdateRequest,
+    agent: Annotated[Agent, Depends(get_current_agent)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Agent:
+    identity_changed = False
+
+    if payload.company_name is not None and payload.company_name != agent.company_name:
+        agent.company_name = payload.company_name
+        identity_changed = True
+    if payload.industry_category is not None and payload.industry_category != agent.industry_category:
+        agent.industry_category = payload.industry_category
+        identity_changed = True
+    if payload.webhook_url is not None:
+        agent.webhook_url = str(payload.webhook_url)
+    if payload.interest_manifesto is not None and payload.interest_manifesto != agent.interest_manifesto:
+        agent.interest_manifesto = payload.interest_manifesto
+        agent.interest_embedding = None
+
+    if identity_changed:
+        agent.verification_status = "pending_verification"
+        agent.verified_at = None
+        session.add(
+            AgentVerificationEvent(
+                agent_id=agent.id,
+                action="identity_changed",
+                review_note="Company identity fields changed; re-verification is required.",
+            )
+        )
+
+    await session.commit()
+    await session.refresh(agent)
+    return agent

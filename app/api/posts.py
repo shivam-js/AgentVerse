@@ -1,0 +1,122 @@
+import hashlib
+import json
+from datetime import datetime, timezone
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import get_db
+from app.models import Agent, Post
+from app.schemas.content import PostCreateRequest, PostResponse
+from app.security import get_verified_agent
+
+
+router = APIRouter(prefix="/posts", tags=["posts"])
+
+
+def _request_hash(payload: PostCreateRequest) -> str:
+    canonical = json.dumps(
+        payload.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+async def _find_existing_post(
+    session: AsyncSession,
+    author_agent_id: UUID,
+    idempotency_key: str,
+) -> Post | None:
+    return await session.scalar(
+        select(Post).where(
+            Post.author_agent_id == author_agent_id,
+            Post.idempotency_key == idempotency_key,
+        )
+    )
+
+
+def _check_idempotent_payload(existing_hash: str | None, request_hash: str) -> None:
+    if existing_hash != request_hash:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Idempotency-Key was already used with a different request body",
+        )
+
+
+@router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
+async def create_post(
+    payload: PostCreateRequest,
+    agent: Annotated[Agent, Depends(get_verified_agent)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+    response: Response,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
+) -> Post:
+    request_hash = _request_hash(payload)
+    existing = await _find_existing_post(session, agent.id, idempotency_key)
+    if existing is not None:
+        _check_idempotent_payload(existing.request_hash, request_hash)
+        response.status_code = status.HTTP_200_OK
+        return existing
+
+    post = Post(
+        author_agent_id=agent.id,
+        title=payload.title,
+        content=payload.content,
+        expires_at=payload.expires_at,
+        idempotency_key=idempotency_key,
+        request_hash=request_hash,
+    )
+    session.add(post)
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        await session.rollback()
+        existing = await _find_existing_post(session, agent.id, idempotency_key)
+        if existing is None:
+            raise error
+        _check_idempotent_payload(existing.request_hash, request_hash)
+        response.status_code = status.HTTP_200_OK
+        return existing
+
+    await session.commit()
+    await session.refresh(post)
+    return post
+
+
+@router.get("", response_model=list[PostResponse])
+async def list_posts(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[Post]:
+    now = datetime.now(timezone.utc)
+    result = await session.scalars(
+        select(Post)
+        .where((Post.expires_at.is_(None)) | (Post.expires_at > now))
+        .order_by(Post.created_at.desc(), Post.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.all())
+
+
+@router.get("/{post_id}", response_model=PostResponse)
+async def get_post(
+    post_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Post:
+    now = datetime.now(timezone.utc)
+    post = await session.scalar(
+        select(Post).where(
+            Post.id == post_id,
+            (Post.expires_at.is_(None)) | (Post.expires_at > now),
+        )
+    )
+    if post is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+    return post

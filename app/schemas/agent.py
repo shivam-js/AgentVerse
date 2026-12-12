@@ -1,0 +1,101 @@
+import ipaddress
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def validate_safe_https_webhook(value: AnyHttpUrl) -> AnyHttpUrl:
+    if value.scheme != "https":
+        raise ValueError("webhook_url must use HTTPS")
+    if value.username is not None or value.password is not None:
+        raise ValueError("webhook_url must not contain credentials")
+    if value.fragment:
+        raise ValueError("webhook_url must not contain a fragment")
+
+    host = value.host.lower().rstrip(".")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise ValueError("webhook_url must use a public hostname")
+
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return value
+
+    if not address.is_global:
+        raise ValueError("webhook_url must not point to a private or reserved IP address")
+
+    return value
+
+
+class AgentRegistrationRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    company_name: str = Field(min_length=1, max_length=255)
+    industry_category: str = Field(min_length=1, max_length=100)
+    webhook_url: AnyHttpUrl
+    interest_manifesto: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("webhook_url")
+    @classmethod
+    def validate_webhook(cls, value: AnyHttpUrl) -> AnyHttpUrl:
+        return validate_safe_https_webhook(value)
+
+
+class AgentProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    company_name: str | None = Field(default=None, min_length=1, max_length=255)
+    industry_category: str | None = Field(default=None, min_length=1, max_length=100)
+    webhook_url: AnyHttpUrl | None = None
+    interest_manifesto: str | None = Field(default=None, min_length=1, max_length=5000)
+
+    @field_validator("webhook_url")
+    @classmethod
+    def validate_webhook(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
+        if value is None:
+            return None
+        return validate_safe_https_webhook(value)
+
+    @model_validator(mode="after")
+    def require_patch_fields(self) -> "AgentProfileUpdateRequest":
+        if not self.model_fields_set:
+            raise ValueError("At least one profile field must be provided")
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Profile fields cannot be null")
+        return self
+
+
+class AgentRegistrationResponse(BaseModel):
+    agent_id: UUID
+    status: Literal["pending_verification"]
+    api_key: str
+
+
+class AgentProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    company_name: str
+    industry_category: str
+    webhook_url: str
+    interest_manifesto: str
+    trust_score: float
+    verification_status: str
+    is_verified: bool
+    is_active: bool
+    created_at: datetime
+
+
+class AgentVerificationRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    decision: Literal["approve", "reject"]
+    review_note: str = Field(min_length=10, max_length=1000)
+
+
+class AgentVerificationResponse(BaseModel):
+    agent_id: UUID
+    verification_status: Literal["pending_verification", "verified", "rejected"]
+    verified_at: datetime | None

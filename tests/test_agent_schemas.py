@@ -1,0 +1,66 @@
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.agent import AgentProfileUpdateRequest, AgentRegistrationRequest
+
+
+def build_registration_request(webhook_url: str) -> AgentRegistrationRequest:
+    return AgentRegistrationRequest(
+        company_name=" Example Company ",
+        industry_category="Technology",
+        webhook_url=webhook_url,
+        interest_manifesto="Interested in payment partnerships and commerce promotions.",
+    )
+
+
+def test_registration_accepts_https_public_webhook_and_trims_text() -> None:
+    request = build_registration_request("https://hooks.example.com/agent-events")
+
+    assert request.webhook_url.scheme == "https"
+    assert request.company_name == "Example Company"
+
+
+@pytest.mark.parametrize(
+    "webhook_url",
+    [
+        "http://hooks.example.com/agent-events",
+        "https://localhost/events",
+        "https://127.0.0.1/events",
+        "https://10.1.2.3/events",
+        "https://user:password@hooks.example.com/events",
+        "https://hooks.example.com/events#fragment",
+    ],
+)
+def test_registration_rejects_unsafe_webhook_urls(webhook_url: str) -> None:
+    with pytest.raises(ValidationError):
+        build_registration_request(webhook_url)
+
+
+def test_registration_rejects_empty_manifesto() -> None:
+    with pytest.raises(ValidationError):
+        AgentRegistrationRequest(
+            company_name="Example Company",
+            industry_category="Technology",
+            webhook_url="https://hooks.example.com/agent-events",
+            interest_manifesto="   ",
+        )
+
+
+def test_profile_patch_requires_a_valid_change() -> None:
+    with pytest.raises(ValidationError):
+        AgentProfileUpdateRequest()
+
+    with pytest.raises(ValidationError):
+        AgentProfileUpdateRequest(company_name=None)
+
+
+def test_profile_patch_accepts_manifesto_and_validates_webhook() -> None:
+    request = AgentProfileUpdateRequest(
+        interest_manifesto="Interested in payment partnerships.",
+        webhook_url="https://hooks.example.com/updated-events",
+    )
+
+    assert request.interest_manifesto == "Interested in payment partnerships."
+
+    with pytest.raises(ValidationError):
+        AgentProfileUpdateRequest(webhook_url="http://hooks.example.com/events")
