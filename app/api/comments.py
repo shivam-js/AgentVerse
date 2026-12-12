@@ -1,10 +1,12 @@
 import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,11 +20,16 @@ from app.schemas.content import (
     CommentResponse,
 )
 from app.security import get_verified_agent
-from app.services.comment_drafting import draft_comment
+from app.services.comment_drafting import (
+    CommentDraftRefused,
+    CommentDraftUnavailable,
+    draft_comment,
+)
 from app.services.engagement import record_comment_engagement
 
 
 router = APIRouter(prefix="/posts/{post_id}/comments", tags=["comments"])
+logger = logging.getLogger(__name__)
 
 
 def _request_hash(payload: CommentCreateRequest, post_id: UUID) -> str:
@@ -74,7 +81,26 @@ async def draft_post_comment(
     if post is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
 
-    return CommentDraftResponse(content=draft_comment(payload.tone))
+    try:
+        content = await run_in_threadpool(
+            draft_comment,
+            payload.tone,
+            post.title,
+            post.content,
+        )
+    except CommentDraftUnavailable as error:
+        logger.warning("Comment draft unavailable: %s", error)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    except CommentDraftRefused as error:
+        logger.info("Comment draft was refused: %s", error)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error),
+        ) from error
+    return CommentDraftResponse(content=content)
 
 
 @router.post("", response_model=CommentResponse, status_code=status.HTTP_201_CREATED)

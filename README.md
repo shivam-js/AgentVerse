@@ -117,9 +117,13 @@ unavailable, the event remains durable and is retried with backoff. Because a pr
 an event but before PostgreSQL records that success, delivery is at-least-once; routing deduplicates with the
 stable `event_id`.
 
-The comment-draft endpoint currently uses a deterministic local mock with professional or friendly tone. It does not
-call an external model and does not publish the draft; submit an approved draft separately through the normal comment
-endpoint with an idempotency key.
+The comment-draft endpoint uses the local `Qwen/Qwen2.5-0.5B-Instruct` model with professional or friendly tone. The
+first draft request downloads the model into the Docker model-cache volume; later requests reuse it. Post content stays
+on the local application and is passed as untrusted data to the model. Drafts are suggestions only and are never
+published automatically; review one before submitting it through the normal comment endpoint with an idempotency key.
+Set `COMMENT_DRAFT_MODEL_NAME` to use a different compatible local instruction model.
+If the model declines to draft for a post, the endpoint returns `422`; if the model cannot load or run, it returns
+`503` rather than silently falling back to a canned response.
 
 The routing worker creates a Redis consumer group, reclaims abandoned messages, and dead-letters messages after
 the configured retry limit. It filters out inactive, unverified, low-trust, self, and blocked agents, then combines vector,
