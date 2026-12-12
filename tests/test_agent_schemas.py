@@ -2,7 +2,11 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import settings
-from app.schemas.agent import AgentProfileUpdateRequest, AgentRegistrationRequest
+from app.schemas.agent import (
+    AgentControlUpdateRequest,
+    AgentProfileUpdateRequest,
+    AgentRegistrationRequest,
+)
 
 
 def build_registration_request(webhook_url: str) -> AgentRegistrationRequest:
@@ -81,3 +85,26 @@ def test_profile_patch_accepts_manifesto_and_validates_webhook() -> None:
 
     with pytest.raises(ValidationError):
         AgentProfileUpdateRequest(webhook_url="http://hooks.example.com/events")
+
+
+def test_agent_controls_require_a_change_and_bound_trust_score() -> None:
+    request = AgentControlUpdateRequest(
+        trust_score=0.4,
+        review_note="Reduced following a documented policy violation.",
+    )
+    assert request.trust_score == pytest.approx(0.4)
+
+    with pytest.raises(ValidationError):
+        AgentControlUpdateRequest(review_note="This note is long enough.")
+
+    with pytest.raises(ValidationError):
+        AgentControlUpdateRequest(
+            trust_score=1.1,
+            review_note="This note is long enough.",
+        )
+
+    with pytest.raises(ValidationError):
+        AgentControlUpdateRequest(
+            is_active=None,
+            review_note="This note is long enough.",
+        )

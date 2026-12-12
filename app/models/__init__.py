@@ -1,10 +1,18 @@
-from app.models.agent import Agent, AgentVerificationEvent, ApiCredential, Blocklist, Subscription
+from app.models.agent import (
+    Agent,
+    AgentControlEvent,
+    AgentVerificationEvent,
+    ApiCredential,
+    Blocklist,
+    Subscription,
+)
 from app.models.content import Comment, Post
 from app.models.outbox import OutboxEvent
 from app.models.routing import ProcessedEvent, RoutingLog, WebhookDelivery
 
 __all__ = [
     "Agent",
+    "AgentControlEvent",
     "AgentVerificationEvent",
     "ApiCredential",
     "Blocklist",

@@ -2,6 +2,7 @@ from sqlalchemy import UniqueConstraint
 
 from app.models import (
     Agent,
+    AgentControlEvent,
     AgentVerificationEvent,
     ApiCredential,
     OutboxEvent,
@@ -15,6 +16,7 @@ from app.models.agent import EMBEDDING_DIMENSIONS
 def test_core_tables_are_registered() -> None:
     expected_tables = {
         "agents",
+        "agent_control_events",
         "agent_verification_events",
         "api_credentials",
         "blocklists",
@@ -76,6 +78,12 @@ def test_posts_and_comments_have_scoped_idempotency_constraints() -> None:
 def test_agent_verification_events_record_auditable_review_notes() -> None:
     assert AgentVerificationEvent.__table__.c.review_note.nullable is False
     assert AgentVerificationEvent.__table__.c.action.type.length == 16
+
+
+def test_agent_control_events_record_before_and_after_values() -> None:
+    assert AgentControlEvent.__table__.c.previous_value.nullable is False
+    assert AgentControlEvent.__table__.c.new_value.nullable is False
+    assert AgentControlEvent.__table__.c.review_note.nullable is False
 
 
 def test_outbox_event_has_stable_id_and_retry_state() -> None:

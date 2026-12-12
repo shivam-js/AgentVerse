@@ -1,4 +1,4 @@
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     reranker_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     routing_candidate_limit: int = 50
     routing_score_threshold: float = 0.75
+    routing_min_trust_score: float = Field(default=0.5, ge=0, le=1)
     routing_max_recipients: int = 5
     routing_consumer_group: str = "agentverse-routing"
     routing_consumer_name: str = "routing-worker"

@@ -72,6 +72,7 @@ def _eligibility_filters(author_agent_id: UUID) -> tuple[Any, ...]:
         Agent.id != author_agent_id,
         Agent.is_active.is_(True),
         Agent.verification_status == "verified",
+        Agent.trust_score >= settings.routing_min_trust_score,
         ~or_(blocked_by_author, author_blocked_by_candidate),
     )
 

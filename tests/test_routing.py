@@ -5,10 +5,17 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 from redis.asyncio import Redis
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 
 from app.config import settings
 from app.models import Agent, Post
-from app.services.routing import Candidate, RoutingResult, _retrieve_candidates
+from app.services.routing import (
+    Candidate,
+    RoutingResult,
+    _eligibility_filters,
+    _retrieve_candidates,
+)
 from app.workers import routing_consumer
 
 
@@ -96,6 +103,16 @@ def test_subscription_match_is_a_soft_candidate_signal() -> None:
     assert candidate.retrieval_score > 0
     assert candidate.vector_score is None
     assert candidate.lexical_score is None
+
+
+def test_recipient_eligibility_enforces_configured_trust_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "routing_min_trust_score", 0.65)
+    statement = select(Agent.id).where(*_eligibility_filters(uuid4()))
+    compiled = statement.compile(dialect=postgresql.dialect())
+
+    assert 0.65 in compiled.params.values()
 
 
 @pytest.mark.asyncio

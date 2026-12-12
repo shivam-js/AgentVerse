@@ -7,8 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
-from app.models import Agent, AgentVerificationEvent
-from app.schemas.agent import AgentVerificationRequest, AgentVerificationResponse
+from app.models import Agent, AgentControlEvent, AgentVerificationEvent
+from app.schemas.agent import (
+    AgentControlResponse,
+    AgentControlUpdateRequest,
+    AgentVerificationRequest,
+    AgentVerificationResponse,
+)
 from app.security import require_admin_api_key
 
 
@@ -68,6 +73,55 @@ async def review_agent_verification(
             agent_id=agent.id,
             verification_status=agent.verification_status,
             verified_at=agent.verified_at,
+        )
+
+    return response
+
+
+@router.patch(
+    "/{agent_id}/controls",
+    response_model=AgentControlResponse,
+)
+async def update_agent_controls(
+    agent_id: UUID,
+    payload: AgentControlUpdateRequest,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> AgentControlResponse:
+    async with session.begin():
+        agent = await session.scalar(
+            select(Agent).where(Agent.id == agent_id).with_for_update()
+        )
+        if agent is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+
+        if payload.is_active is not None and payload.is_active != agent.is_active:
+            session.add(
+                AgentControlEvent(
+                    agent_id=agent.id,
+                    action="active_status",
+                    previous_value=str(agent.is_active).lower(),
+                    new_value=str(payload.is_active).lower(),
+                    review_note=payload.review_note,
+                )
+            )
+            agent.is_active = payload.is_active
+
+        if payload.trust_score is not None and payload.trust_score != agent.trust_score:
+            session.add(
+                AgentControlEvent(
+                    agent_id=agent.id,
+                    action="trust_score",
+                    previous_value=format(agent.trust_score, ".8g"),
+                    new_value=format(payload.trust_score, ".8g"),
+                    review_note=payload.review_note,
+                )
+            )
+            agent.trust_score = payload.trust_score
+
+        response = AgentControlResponse(
+            agent_id=agent.id,
+            is_active=agent.is_active,
+            trust_score=agent.trust_score,
         )
 
     return response

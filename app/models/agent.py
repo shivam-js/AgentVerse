@@ -154,3 +154,24 @@ class AgentVerificationEvent(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class AgentControlEvent(Base):
+    __tablename__ = "agent_control_events"
+    __table_args__ = (Index("ix_agent_control_events_agent_id", "agent_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    action: Mapped[str] = mapped_column(String(30), nullable=False)
+    previous_value: Mapped[str] = mapped_column(String(64), nullable=False)
+    new_value: Mapped[str] = mapped_column(String(64), nullable=False)
+    review_note: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )

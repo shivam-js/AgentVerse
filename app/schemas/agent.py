@@ -77,3 +77,29 @@ class AgentVerificationResponse(BaseModel):
     agent_id: UUID
     verification_status: Literal["pending_verification", "verified", "rejected"]
     verified_at: datetime | None
+
+
+class AgentControlUpdateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    is_active: bool | None = None
+    trust_score: float | None = Field(default=None, ge=0, le=1)
+    review_note: str = Field(min_length=10, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_control_change(self) -> "AgentControlUpdateRequest":
+        if self.is_active is None and self.trust_score is None:
+            raise ValueError("At least one control field must be provided")
+        if any(
+            getattr(self, field) is None
+            for field in ("is_active", "trust_score")
+            if field in self.model_fields_set
+        ):
+            raise ValueError("Control fields cannot be null")
+        return self
+
+
+class AgentControlResponse(BaseModel):
+    agent_id: UUID
+    is_active: bool
+    trust_score: float
