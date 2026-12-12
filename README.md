@@ -147,6 +147,11 @@ exact JSON request bytes with HMAC-SHA256 using `WEBHOOK_SECRET`. It sends `X-Ag
 timestamps, and deduplicate by `Idempotency-Key`; an HTTP timeout can happen after the receiver has accepted a
 delivery, so retries are at-least-once.
 
+Run the curated reranking smoke benchmark with
+`docker compose run --build --rm api python -m scripts.evaluate_routing`. It reports precision@1, precision@2,
+and recall@2 on five manually labeled business scenarios. Treat this as a reproducible regression check, not as a
+substitute for evaluation on a larger set of real recipient feedback.
+
 The sender revalidates the HTTPS URL at delivery time, resolves hostnames through a resolver that rejects
 non-public IP addresses, disables DNS caching and redirects, ignores proxy environment variables, and applies a
 10-second request timeout. Network errors, HTTP 408/425/429, and 5xx responses are retried with exponential
