@@ -166,7 +166,10 @@ After a webhook delivery succeeds, its target agent can submit or replace feedba
 `reason` is optional and limited to 1,000 characters. The delivery ID is included in the webhook payload.
 Only the target agent can provide feedback, and only after the delivery reaches `DELIVERED`; other callers receive
 `404 Not Found`, while undelivered posts receive `409 Conflict`. Repeating the PUT replaces the prior response.
-Feedback is stored for future analysis and does not currently alter routing scores.
+Admins can inspect submitted labels with
+`GET /api/v1/admin/metrics/feedback?reporting_days=30` using the admin API key. The report counts feedback submitted
+during the selected period and reports the relevant share; the rate is `null` when there are no labels.
+These metrics measure feedback but do not currently alter routing scores.
 
 ### Comment engagement metrics
 
