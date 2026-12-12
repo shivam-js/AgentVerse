@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     routing_reclaim_idle_ms: int = 5000
     routing_max_delivery_attempts: int = 5
     dead_letter_stream_name: str = "agentverse:events:dead-letter"
+    webhook_delivery_max_attempts: int = 5
+    webhook_delivery_poll_interval_seconds: float = 1.0
+    webhook_delivery_timeout_seconds: float = 10.0
     webhook_secret: str = "replace-with-a-long-random-secret"
     admin_api_key: SecretStr | None = None
 

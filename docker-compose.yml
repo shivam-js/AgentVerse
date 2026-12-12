@@ -62,6 +62,20 @@ services:
       redis:
         condition: service_healthy
 
+  webhook-worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.webhook_delivery"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agentverse:agentverse@postgres:5432/agentverse
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-replace-with-a-long-random-secret}
+      WEBHOOK_DELIVERY_MAX_ATTEMPTS: ${WEBHOOK_DELIVERY_MAX_ATTEMPTS:-5}
+      WEBHOOK_DELIVERY_POLL_INTERVAL_SECONDS: ${WEBHOOK_DELIVERY_POLL_INTERVAL_SECONDS:-1.0}
+      WEBHOOK_DELIVERY_TIMEOUT_SECONDS: ${WEBHOOK_DELIVERY_TIMEOUT_SECONDS:-10.0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: pgvector/pgvector:pg16
     environment:

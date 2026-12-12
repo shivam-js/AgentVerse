@@ -1,0 +1,160 @@
+import hashlib
+import hmac
+import socket
+from datetime import datetime, timedelta, timezone
+from typing import Any, cast
+from uuid import uuid4
+
+import aiohttp
+import pytest
+from aiohttp.abc import AbstractResolver
+
+from app.config import settings
+from app.models import WebhookDelivery
+from app.services.webhook_sender import (
+    PublicAddressResolver,
+    UnsafeWebhookDestination,
+    send_webhook,
+    signature_headers,
+)
+from app.workers.webhook_delivery import _record_result
+
+
+class _Resolver(AbstractResolver):
+    def __init__(self, address: str) -> None:
+        self.address = address
+
+    async def resolve(
+        self,
+        host: str,
+        port: int = 0,
+        family: int = socket.AF_INET,
+    ) -> list[dict[str, Any]]:
+        return [
+            {
+                "hostname": host,
+                "host": self.address,
+                "port": port,
+                "family": family,
+                "proto": 0,
+                "flags": 0,
+            }
+        ]
+
+    async def close(self) -> None:
+        return None
+
+
+class _Response:
+    status = 202
+
+    async def __aenter__(self) -> "_Response":
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+
+class _Client:
+    def __init__(self) -> None:
+        self.request: tuple[str, dict[str, Any]] | None = None
+
+    def post(self, url: str, **kwargs: Any) -> _Response:
+        self.request = (url, kwargs)
+        return _Response()
+
+
+def _delivery(attempts: int = 1) -> WebhookDelivery:
+    return WebhookDelivery(
+        id=uuid4(),
+        post_id=uuid4(),
+        target_agent_id=uuid4(),
+        attempts=attempts,
+    )
+
+
+@pytest.mark.asyncio
+async def test_public_resolver_rejects_private_dns_answers() -> None:
+    resolver = PublicAddressResolver(_Resolver("127.0.0.1"))
+
+    with pytest.raises(UnsafeWebhookDestination):
+        await resolver.resolve("hooks.example.com", 443)
+
+    await resolver.close()
+
+
+def test_signature_uses_timestamp_and_exact_request_body() -> None:
+    body = b'{"event":"post.published"}'
+    timestamp = "1700000000"
+    secret = "local-test-secret-that-is-at-least-32-bytes"
+    expected = hmac.new(
+        secret.encode("utf-8"),
+        timestamp.encode("ascii") + b"." + body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    headers = signature_headers("delivery-123", body, secret, timestamp)
+
+    assert headers["X-AgentVerse-Signature"] == f"sha256={expected}"
+    assert headers["Idempotency-Key"] == "delivery-123"
+    assert headers["X-AgentVerse-Timestamp"] == timestamp
+
+
+@pytest.mark.asyncio
+async def test_sender_disables_redirects_and_sets_signed_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "webhook_secret", "local-test-secret-that-is-at-least-32-bytes")
+    client = _Client()
+
+    response_status = await send_webhook(
+        cast(aiohttp.ClientSession, client),
+        "https://hooks.example.com/events",
+        "delivery-123",
+        {"event": "post.published"},
+    )
+
+    assert response_status == 202
+    assert client.request is not None
+    url, options = client.request
+    assert url == "https://hooks.example.com/events"
+    assert options["allow_redirects"] is False
+    assert options["headers"]["Idempotency-Key"] == "delivery-123"
+    assert options["headers"]["X-AgentVerse-Signature"].startswith("sha256=")
+
+
+def test_signature_rejects_placeholder_or_weak_secrets() -> None:
+    with pytest.raises(RuntimeError, match="WEBHOOK_SECRET"):
+        signature_headers("delivery-123", b"{}", "replace-with-a-long-random-secret")
+
+    with pytest.raises(RuntimeError, match="WEBHOOK_SECRET"):
+        signature_headers("delivery-123", b"{}", "too-short")
+
+
+@pytest.mark.parametrize(
+    ("http_status", "attempts", "expected_status", "expected_delay"),
+    [
+        (204, 1, "DELIVERED", None),
+        (503, 1, "PENDING", 1),
+        (400, 1, "FAILED", None),
+        (None, settings.webhook_delivery_max_attempts, "FAILED", None),
+    ],
+)
+def test_delivery_outcomes_set_status_and_retry_schedule(
+    http_status: int | None,
+    attempts: int,
+    expected_status: str,
+    expected_delay: int | None,
+) -> None:
+    now = datetime.now(timezone.utc)
+    delivery = _delivery(attempts)
+
+    _record_result(delivery, now, http_status, "test failure")
+
+    assert delivery.status == expected_status
+    if expected_delay is None:
+        assert delivery.next_attempt_at is None
+    else:
+        assert delivery.next_attempt_at == now + timedelta(seconds=expected_delay)
+    if expected_status == "DELIVERED":
+        assert delivery.delivered_at == now
