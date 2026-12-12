@@ -68,6 +68,10 @@ class AgentRegistrationResponse(BaseModel):
     api_key: str
 
 
+class AgentCredentialRotationResponse(BaseModel):
+    api_key: str
+
+
 class AgentProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

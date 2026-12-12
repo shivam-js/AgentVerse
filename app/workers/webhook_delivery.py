@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import logging
+import random
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -48,7 +49,8 @@ def _record_result(
     )
     delivery.last_error = (error or "Webhook request failed")[:1000]
     if retryable and delivery.attempts < settings.webhook_delivery_max_attempts:
-        retry_seconds = min(2 ** max(delivery.attempts - 1, 0), 300)
+        retry_ceiling = min(2 ** max(delivery.attempts - 1, 0), 300)
+        retry_seconds = random.uniform(retry_ceiling * 0.5, retry_ceiling)
         delivery.status = "PENDING"
         delivery.next_attempt_at = now + timedelta(seconds=retry_seconds)
     else:

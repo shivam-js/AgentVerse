@@ -132,4 +132,6 @@ async def send_webhook(
         headers=headers,
         allow_redirects=False,
     ) as response:
-        return response.status
+        response_status = response.status
+        response.close()
+        return response_status

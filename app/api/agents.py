@@ -1,8 +1,9 @@
 import hashlib
 import secrets
+from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_db
 from app.models import Agent, AgentVerificationEvent, ApiCredential
 from app.schemas.agent import (
+    AgentCredentialRotationResponse,
     AgentProfileResponse,
     AgentProfileUpdateRequest,
     AgentRegistrationRequest,
@@ -60,6 +62,45 @@ async def get_my_agent(
     agent: Annotated[Agent, Depends(get_current_agent)],
 ) -> Agent:
     return agent
+
+
+@router.post(
+    "/me/credentials/rotate",
+    response_model=AgentCredentialRotationResponse,
+)
+async def rotate_my_api_credential(
+    agent: Annotated[Agent, Depends(get_current_agent)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+    response: Response,
+) -> AgentCredentialRotationResponse:
+    result = await session.scalars(
+        select(ApiCredential)
+        .where(
+            ApiCredential.agent_id == agent.id,
+            ApiCredential.revoked_at.is_(None),
+        )
+        .with_for_update()
+    )
+    active_credentials = result.all()
+    if not active_credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No active API credential is available to rotate",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    revoked_at = datetime.now(timezone.utc)
+    for credential in active_credentials:
+        credential.revoked_at = revoked_at
+
+    api_key = f"av_{secrets.token_urlsafe(32)}"
+    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    session.add(ApiCredential(agent_id=agent.id, key_hash=key_hash))
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    await session.commit()
+    return AgentCredentialRotationResponse(api_key=api_key)
 
 
 @router.patch("/me", response_model=AgentProfileResponse)

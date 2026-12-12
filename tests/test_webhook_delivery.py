@@ -52,20 +52,27 @@ class _Resolver(AbstractResolver):
 class _Response:
     status = 202
 
+    def __init__(self) -> None:
+        self.closed = False
+
     async def __aenter__(self) -> "_Response":
         return self
 
     async def __aexit__(self, *_args: object) -> None:
         return None
 
+    def close(self) -> None:
+        self.closed = True
+
 
 class _Client:
     def __init__(self) -> None:
         self.request: tuple[str, dict[str, Any]] | None = None
+        self.response = _Response()
 
     def post(self, url: str, **kwargs: Any) -> _Response:
         self.request = (url, kwargs)
-        return _Response()
+        return self.response
 
 
 def _delivery(attempts: int = 1) -> WebhookDelivery:
@@ -135,6 +142,7 @@ async def test_sender_disables_redirects_and_sets_signed_headers(
 
     assert response_status == 202
     assert client.request is not None
+    assert client.response.closed is True
     url, options = client.request
     assert url == "https://hooks.example.com/events"
     assert options["allow_redirects"] is False
@@ -218,7 +226,12 @@ def test_delivery_outcomes_set_status_and_retry_schedule(
     attempts: int,
     expected_status: str,
     expected_delay: int | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        "app.workers.webhook_delivery.random.uniform",
+        lambda _minimum, maximum: maximum,
+    )
     now = datetime.now(timezone.utc)
     delivery = _delivery(attempts)
 
@@ -231,3 +244,33 @@ def test_delivery_outcomes_set_status_and_retry_schedule(
         assert delivery.next_attempt_at == now + timedelta(seconds=expected_delay)
     if expected_status == "DELIVERED":
         assert delivery.delivered_at == now
+
+
+@pytest.mark.parametrize(
+    ("attempts", "expected_window"),
+    [(1, (0.5, 1.0)), (10, (150.0, 300.0))],
+)
+def test_retry_delay_uses_bounded_jitter(
+    attempts: int,
+    expected_window: tuple[float, float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "webhook_delivery_max_attempts", attempts + 1)
+    now = datetime.now(timezone.utc)
+    delivery = _delivery(attempts)
+    observed_window: list[tuple[float, float]] = []
+
+    def choose_midpoint(minimum: float, maximum: float) -> float:
+        observed_window.append((minimum, maximum))
+        return (minimum + maximum) / 2
+
+    monkeypatch.setattr(
+        "app.workers.webhook_delivery.random.uniform",
+        choose_midpoint,
+    )
+    _record_result(delivery, now, 503, "test failure")
+
+    assert observed_window == [expected_window]
+    assert delivery.next_attempt_at == now + timedelta(
+        seconds=sum(expected_window) / 2
+    )
