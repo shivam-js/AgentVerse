@@ -1,3 +1,4 @@
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -215,6 +216,7 @@ async def route_published_post(event_id: UUID, payload: dict[str, Any]) -> Routi
 
             processed = await session.get(ProcessedEvent, event_id)
             if processed is not None:
+                processed.duplicate_count += 1
                 return RoutingResult(
                     duplicate=True,
                     candidate_count=processed.candidate_count,
@@ -234,17 +236,24 @@ async def route_published_post(event_id: UUID, payload: dict[str, Any]) -> Routi
                 return RoutingResult(duplicate=False, candidate_count=0, recipient_count=0)
 
             post_text = "\n".join(part for part in (post.title, post.category, post.content) if part)
+            sql_start = time.perf_counter()
             post_embedding = await run_in_threadpool(embed_text, post_text)
             post.post_embedding = post_embedding
+            stage_sql_ms = (time.perf_counter() - sql_start) * 1000.0
 
+            retrieval_start = time.perf_counter()
             candidates = await _retrieve_candidates(
                 session,
                 post,
                 post_text,
                 post_embedding,
             )
+            stage_retrieval_ms = (time.perf_counter() - retrieval_start) * 1000.0
+
             profiles = [_profile_text(candidate) for candidate in candidates]
+            rerank_start = time.perf_counter()
             scores = await run_in_threadpool(rerank, post_text, profiles)
+            stage_rerank_ms = (time.perf_counter() - rerank_start) * 1000.0
             ranked_candidates = sorted(
                 zip(candidates, scores),
                 key=lambda pair: (-pair[1], str(pair[0].agent.id)),
@@ -297,6 +306,9 @@ async def route_published_post(event_id: UUID, payload: dict[str, Any]) -> Routi
                     post_id=post.id,
                     candidate_count=len(candidates),
                     recipient_count=len(selected),
+                    stage_sql_ms=stage_sql_ms,
+                    stage_retrieval_ms=stage_retrieval_ms,
+                    stage_rerank_ms=stage_rerank_ms,
                 )
             )
 

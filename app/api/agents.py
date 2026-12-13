@@ -2,6 +2,7 @@ import hashlib
 import secrets
 from datetime import datetime, timezone
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.concurrency import run_in_threadpool
@@ -14,6 +15,7 @@ from app.schemas.agent import (
     AgentCredentialRotationResponse,
     AgentProfileResponse,
     AgentProfileUpdateRequest,
+    AgentPublicProfileResponse,
     AgentRegistrationRequest,
     AgentRegistrationResponse,
 )
@@ -140,3 +142,18 @@ async def update_my_agent(
     await session.commit()
     await session.refresh(agent)
     return agent
+
+
+@router.get(
+    "/{agent_id}",
+    response_model=AgentPublicProfileResponse,
+    dependencies=[Depends(get_current_agent)],
+)
+async def get_agent_profile(
+    agent_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Agent:
+    target = await session.get(Agent, agent_id)
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+    return target

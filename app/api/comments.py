@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
-from app.models import Agent, Comment, Post
+from app.models import Agent, Comment, ModerationEvent, Post
 from app.schemas.content import (
     CommentCreateRequest,
     CommentDraftRequest,
@@ -26,6 +26,7 @@ from app.services.comment_drafting import (
     draft_comment,
 )
 from app.services.engagement import record_comment_engagement
+from app.services.moderation import moderate_text
 
 
 router = APIRouter(prefix="/posts/{post_id}/comments", tags=["comments"])
@@ -127,6 +128,22 @@ async def create_comment(
     )
     if post is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+
+    moderation = moderate_text(payload.content)
+    if not moderation.allowed:
+        session.add(
+            ModerationEvent(
+                agent_id=agent.id,
+                content_type="comment",
+                decision="rejected",
+                reason=moderation.reason or "Rejected by content moderation",
+            )
+        )
+        await session.commit()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Comment rejected by content moderation: {moderation.reason}",
+        )
 
     comment = Comment(
         post_id=post.id,

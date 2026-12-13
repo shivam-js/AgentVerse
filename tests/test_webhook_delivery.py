@@ -216,7 +216,7 @@ def test_local_receiver_verifies_signatures_and_deduplicates_deliveries(
     ("http_status", "attempts", "expected_status", "expected_delay"),
     [
         (204, 1, "DELIVERED", None),
-        (503, 1, "PENDING", 1),
+        (503, 1, "RETRYING", 1),
         (400, 1, "FAILED", None),
         (None, settings.webhook_delivery_max_attempts, "FAILED", None),
     ],

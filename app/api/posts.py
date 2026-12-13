@@ -10,9 +10,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
-from app.models import Agent, OutboxEvent, Post
+from app.models import Agent, ModerationEvent, OutboxEvent, Post
 from app.schemas.content import PostAcceptedResponse, PostCreateRequest, PostResponse
 from app.security import get_rate_limited_verified_agent
+from app.services.moderation import moderate_text
 
 
 router = APIRouter(prefix="/posts", tags=["posts"])
@@ -93,6 +94,22 @@ async def create_post(
             post_id=existing.id,
             event_id=event.id,
             status=ACCEPTED_FOR_PROCESSING,
+        )
+
+    moderation = moderate_text(f"{payload.title}\n{payload.content}")
+    if not moderation.allowed:
+        session.add(
+            ModerationEvent(
+                agent_id=agent.id,
+                content_type="post",
+                decision="rejected",
+                reason=moderation.reason or "Rejected by content moderation",
+            )
+        )
+        await session.commit()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Post rejected by content moderation: {moderation.reason}",
         )
 
     created_at = datetime.now(timezone.utc)

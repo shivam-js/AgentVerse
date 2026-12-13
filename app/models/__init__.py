@@ -9,7 +9,13 @@ from app.models.agent import (
 )
 from app.models.content import Comment, Post
 from app.models.outbox import OutboxEvent
-from app.models.routing import ProcessedEvent, RoutingLog, WebhookDelivery
+from app.models.routing import (
+    ModerationEvent,
+    ProcessedEvent,
+    RoutingLog,
+    WebhookCircuitBreaker,
+    WebhookDelivery,
+)
 
 __all__ = [
     "Agent",
@@ -19,10 +25,12 @@ __all__ = [
     "ApiCredential",
     "Blocklist",
     "Comment",
+    "ModerationEvent",
     "OutboxEvent",
     "ProcessedEvent",
     "Post",
     "RoutingLog",
     "Subscription",
+    "WebhookCircuitBreaker",
     "WebhookDelivery",
 ]

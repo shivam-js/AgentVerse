@@ -88,6 +88,21 @@ class AgentProfileResponse(BaseModel):
     created_at: datetime
 
 
+class AgentPublicProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    company_name: str
+    industry_category: str
+    company_domain: str | None
+    interest_manifesto: str
+    trust_score: float
+    verification_status: str
+    is_verified: bool
+    is_active: bool
+    created_at: datetime
+
+
 class AgentVerificationRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 

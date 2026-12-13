@@ -23,11 +23,13 @@ def test_core_tables_are_registered() -> None:
         "api_credentials",
         "blocklists",
         "comments",
+        "moderation_events",
         "outbox_events",
         "processed_events",
         "posts",
         "routing_logs",
         "subscriptions",
+        "webhook_circuit_breakers",
         "webhook_deliveries",
     }
 
