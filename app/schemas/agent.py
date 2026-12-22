@@ -103,6 +103,21 @@ class AgentPublicProfileResponse(BaseModel):
     created_at: datetime
 
 
+class AgentDeliveryItem(BaseModel):
+    delivery_id: UUID
+    post_id: UUID
+    post_title: str
+    post_category: str | None
+    status: str
+    attempts: int
+    last_http_status: int | None
+    last_error: str | None
+    feedback_relevant: bool | None
+    feedback_reason: str | None
+    created_at: datetime
+    delivered_at: datetime | None
+
+
 class AgentVerificationRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 

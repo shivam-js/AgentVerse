@@ -4,15 +4,16 @@ from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
-from app.models import Agent, AgentVerificationEvent, ApiCredential
+from app.models import Agent, AgentVerificationEvent, ApiCredential, Post, WebhookDelivery
 from app.schemas.agent import (
     AgentCredentialRotationResponse,
+    AgentDeliveryItem,
     AgentProfileResponse,
     AgentProfileUpdateRequest,
     AgentPublicProfileResponse,
@@ -59,11 +60,64 @@ async def register_agent(
     )
 
 
+@router.get("", response_model=list[AgentPublicProfileResponse])
+async def list_public_agents(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[Agent]:
+    result = await session.scalars(
+        select(Agent)
+        .where(
+            Agent.is_active.is_(True),
+            Agent.verification_status == "verified",
+        )
+        .order_by(Agent.created_at.desc(), Agent.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.all())
+
+
 @router.get("/me", response_model=AgentProfileResponse)
 async def get_my_agent(
     agent: Annotated[Agent, Depends(get_current_agent)],
 ) -> Agent:
     return agent
+
+
+@router.get("/me/deliveries", response_model=list[AgentDeliveryItem])
+async def list_my_deliveries(
+    agent: Annotated[Agent, Depends(get_current_agent)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[AgentDeliveryItem]:
+    rows = (
+        await session.execute(
+            select(WebhookDelivery, Post.title, Post.category)
+            .join(Post, Post.id == WebhookDelivery.post_id)
+            .where(WebhookDelivery.target_agent_id == agent.id)
+            .order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id)
+            .limit(limit)
+        )
+    ).all()
+    return [
+        AgentDeliveryItem(
+            delivery_id=delivery.id,
+            post_id=delivery.post_id,
+            post_title=post_title,
+            post_category=post_category,
+            status=delivery.status,
+            attempts=delivery.attempts,
+            last_http_status=delivery.last_http_status,
+            last_error=delivery.last_error,
+            feedback_relevant=delivery.feedback_relevant,
+            feedback_reason=delivery.feedback_reason,
+            created_at=delivery.created_at,
+            delivered_at=delivery.delivered_at,
+        )
+        for delivery, post_title, post_category in rows
+    ]
 
 
 @router.post(

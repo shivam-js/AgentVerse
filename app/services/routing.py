@@ -190,13 +190,9 @@ async def _retrieve_candidates(
 
 
 def _profile_text(candidate: Candidate) -> str:
-    profile = (
-        f"Company: {candidate.agent.company_name}\n"
-        f"Industry: {candidate.agent.industry_category}\n"
-        f"Interest manifesto: {candidate.agent.interest_manifesto}"
-    )
+    profile = candidate.agent.interest_manifesto
     if candidate.subscription_topics:
-        profile += "\nSubscribed topics: " + "; ".join(candidate.subscription_topics[:10])
+        profile += "\n" + "; ".join(candidate.subscription_topics[:10])
     return profile
 
 

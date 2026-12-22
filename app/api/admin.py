@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,7 @@ from app.models import Agent, AgentControlEvent, AgentVerificationEvent
 from app.schemas.agent import (
     AgentControlResponse,
     AgentControlUpdateRequest,
+    AgentProfileResponse,
     AgentVerificationRequest,
     AgentVerificationResponse,
 )
@@ -22,6 +23,22 @@ router = APIRouter(
     tags=["agent verification"],
     dependencies=[Depends(require_admin_api_key)],
 )
+
+
+@router.get("", response_model=list[AgentProfileResponse])
+async def list_admin_agents(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    verification_status: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[Agent]:
+    statement = select(Agent)
+    if verification_status:
+        statement = statement.where(Agent.verification_status == verification_status)
+    result = await session.scalars(
+        statement.order_by(Agent.created_at.desc(), Agent.id).offset(offset).limit(limit)
+    )
+    return list(result.all())
 
 
 @router.post(

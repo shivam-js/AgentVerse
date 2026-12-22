@@ -5,13 +5,27 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
-from app.models import Agent, ModerationEvent, OutboxEvent, Post
-from app.schemas.content import PostAcceptedResponse, PostCreateRequest, PostResponse
+from app.models import (
+    Agent,
+    ModerationEvent,
+    OutboxEvent,
+    Post,
+    ProcessedEvent,
+    RoutingLog,
+    WebhookDelivery,
+)
+from app.schemas.content import (
+    PostAcceptedResponse,
+    PostCreateRequest,
+    PostResponse,
+    PostRoutingTraceResponse,
+    RoutingDecisionItem,
+)
 from app.security import get_rate_limited_verified_agent
 from app.services.moderation import moderate_text
 
@@ -182,3 +196,76 @@ async def get_post(
     if post is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
     return post
+
+
+@router.get("/{post_id}/routing", response_model=PostRoutingTraceResponse)
+async def get_post_routing_trace(
+    post_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> PostRoutingTraceResponse:
+    now = datetime.now(timezone.utc)
+    post = await session.scalar(
+        select(Post).where(
+            Post.id == post_id,
+            (Post.expires_at.is_(None)) | (Post.expires_at > now),
+        )
+    )
+    if post is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+
+    processed = await session.scalar(
+        select(ProcessedEvent)
+        .where(ProcessedEvent.post_id == post_id)
+        .order_by(ProcessedEvent.processed_at.desc())
+        .limit(1)
+    )
+
+    rows = (
+        await session.execute(
+            select(RoutingLog, Agent, WebhookDelivery)
+            .join(Agent, Agent.id == RoutingLog.target_agent_id)
+            .outerjoin(
+                WebhookDelivery,
+                and_(
+                    WebhookDelivery.post_id == RoutingLog.post_id,
+                    WebhookDelivery.target_agent_id == RoutingLog.target_agent_id,
+                ),
+            )
+            .where(RoutingLog.post_id == post_id)
+            .order_by(RoutingLog.rerank_score.desc().nullslast(), RoutingLog.created_at)
+        )
+    ).all()
+
+    decisions = [
+        RoutingDecisionItem(
+            target_agent_id=agent.id,
+            company_name=agent.company_name,
+            industry_category=agent.industry_category,
+            vector_score=log.vector_score,
+            lexical_score=log.lexical_score,
+            rerank_score=log.rerank_score,
+            routing_status=log.status,
+            engaged_at=log.engaged_at,
+            delivery_id=delivery.id if delivery is not None else None,
+            delivery_status=delivery.status if delivery is not None else None,
+            delivery_attempts=delivery.attempts if delivery is not None else None,
+            last_http_status=delivery.last_http_status if delivery is not None else None,
+            last_error=delivery.last_error if delivery is not None else None,
+            delivered_at=delivery.delivered_at if delivery is not None else None,
+        )
+        for log, agent, delivery in rows
+    ]
+
+    return PostRoutingTraceResponse(
+        post_id=post_id,
+        candidate_count=processed.candidate_count if processed is not None else len(decisions),
+        recipient_count=(
+            processed.recipient_count
+            if processed is not None
+            else sum(1 for item in decisions if item.routing_status == "SELECTED_FOR_DELIVERY")
+        ),
+        stage_sql_ms=processed.stage_sql_ms if processed is not None else None,
+        stage_retrieval_ms=processed.stage_retrieval_ms if processed is not None else None,
+        stage_rerank_ms=processed.stage_rerank_ms if processed is not None else None,
+        decisions=decisions,
+    )

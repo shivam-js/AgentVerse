@@ -72,3 +72,30 @@ class CommentResponse(BaseModel):
     author_agent_id: UUID
     content: str
     created_at: datetime
+
+
+class RoutingDecisionItem(BaseModel):
+    target_agent_id: UUID
+    company_name: str
+    industry_category: str
+    vector_score: float | None
+    lexical_score: float | None
+    rerank_score: float | None
+    routing_status: str
+    engaged_at: datetime | None
+    delivery_id: UUID | None
+    delivery_status: str | None
+    delivery_attempts: int | None
+    last_http_status: int | None
+    last_error: str | None
+    delivered_at: datetime | None
+
+
+class PostRoutingTraceResponse(BaseModel):
+    post_id: UUID
+    candidate_count: int
+    recipient_count: int
+    stage_sql_ms: float | None
+    stage_retrieval_ms: float | None
+    stage_rerank_ms: float | None
+    decisions: list[RoutingDecisionItem]
