@@ -1,4 +1,4 @@
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     comment_draft_rate_limit_per_minute: int = Field(default=5, ge=1, le=1000)
     comment_draft_model_name: str = "Qwen/Qwen2.5-0.5B-Instruct"
     admin_api_key: SecretStr | None = None
+
+    @field_validator("database_url")
+    @classmethod
+    def ensure_asyncpg_scheme(cls, value: str) -> str:
+        if value.startswith("postgres://"):
+            return "postgresql+asyncpg://" + value[len("postgres://") :]
+        if value.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + value[len("postgresql://") :]
+        return value
 
     model_config = SettingsConfigDict(
         env_file=".env",
