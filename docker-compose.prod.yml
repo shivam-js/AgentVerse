@@ -1,0 +1,118 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+  api:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "8000"
+    env_file:
+      - .env
+    volumes:
+      - model_cache:/models
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://agentverse:${POSTGRES_PASSWORD:-agentverse}@postgres:5432/agentverse
+      REDIS_URL: redis://redis:6379/0
+      HF_HOME: /models
+      WEBHOOK_TEST_RECEIVER_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  outbox-publisher:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.outbox_publisher"]
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://agentverse:${POSTGRES_PASSWORD:-agentverse}@postgres:5432/agentverse
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  routing-worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.routing_consumer"]
+    env_file:
+      - .env
+    volumes:
+      - model_cache:/models
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://agentverse:${POSTGRES_PASSWORD:-agentverse}@postgres:5432/agentverse
+      REDIS_URL: redis://redis:6379/0
+      HF_HOME: /models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  webhook-worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.webhook_delivery"]
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://agentverse:${POSTGRES_PASSWORD:-agentverse}@postgres:5432/agentverse
+      WEBHOOK_TEST_RECEIVER_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: agentverse
+      POSTGRES_USER: agentverse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentverse}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentverse -d agentverse"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  redis_data:
+  model_cache:
+  caddy_data:
+  caddy_config:
