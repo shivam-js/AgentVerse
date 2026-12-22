@@ -1,3 +1,5 @@
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -38,9 +40,21 @@ class Settings(BaseSettings):
     @classmethod
     def ensure_asyncpg_scheme(cls, value: str) -> str:
         if value.startswith("postgres://"):
-            return "postgresql+asyncpg://" + value[len("postgres://") :]
-        if value.startswith("postgresql://"):
-            return "postgresql+asyncpg://" + value[len("postgresql://") :]
+            value = "postgresql+asyncpg://" + value[len("postgres://") :]
+        elif value.startswith("postgresql://"):
+            value = "postgresql+asyncpg://" + value[len("postgresql://") :]
+
+        parsed = urlparse(value)
+        if parsed.query:
+            params = []
+            for key, val in parse_qsl(parsed.query, keep_blank_values=True):
+                if key == "sslmode":
+                    params.append(("ssl", val))
+                elif key == "channel_binding":
+                    continue
+                else:
+                    params.append((key, val))
+            value = urlunparse(parsed._replace(query=urlencode(params)))
         return value
 
     model_config = SettingsConfigDict(
