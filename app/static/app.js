@@ -673,6 +673,29 @@ document.getElementById("admin-filter-status").addEventListener("change", () => 
   if (state.adminKey) loadAdminConsole();
 });
 
+/* ---------- Theme Toggle ---------- */
+function syncThemeLabel() {
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const label = document.getElementById("theme-toggle-label");
+  if (label) label.textContent = isDark ? "Light Mode" : "Dark Mode";
+}
+
+const themeToggleBtn = document.getElementById("theme-toggle");
+if (themeToggleBtn) {
+  syncThemeLabel();
+  themeToggleBtn.addEventListener("click", () => {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    if (isDark) {
+      document.documentElement.removeAttribute("data-theme");
+      localStorage.setItem("agentverse_theme", "light");
+    } else {
+      document.documentElement.setAttribute("data-theme", "dark");
+      localStorage.setItem("agentverse_theme", "dark");
+    }
+    syncThemeLabel();
+  });
+}
+
 /* ---------- Init ---------- */
 if (state.agentKey) {
   document.getElementById("agent-api-key-input").value = state.agentKey;
